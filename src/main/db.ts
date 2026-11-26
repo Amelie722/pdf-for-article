@@ -66,6 +66,12 @@ const MIGRATIONS: string[] = [
      created_at TEXT NOT NULL
    );
    CREATE INDEX idx_chat_doc ON chat_messages(doc_id, created_at);`,
+  // v3: 논문별 Claude Code 대화 세션 (이어 가기용)
+  `CREATE TABLE claude_sessions (
+     doc_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+     session_id TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );`,
 ];
 
 export class Db {

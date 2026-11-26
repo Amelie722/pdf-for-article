@@ -5,7 +5,10 @@ import { randomUUID } from 'node:crypto';
 import type { WebContents } from 'electron';
 import { AskErrorAction, AskEvent, AskRequest, Channels, ChatMessage } from '../../shared/types';
 import type { Db } from '../db';
-import { LOGIN_ERROR, checkCliLogin, runClaudeCli } from '../claude-cli';
+import { app } from 'electron';
+import { join } from 'node:path';
+import { LOGIN_ERROR, checkCliLogin } from '../claude-cli';
+import { ClaudeSessions } from '../claude-session';
 import { loadApiKey, readSettings } from '../settings-store';
 import type { MainModule } from './types';
 
@@ -99,10 +102,18 @@ export const askModule: MainModule = {
   id: 'ask',
   setup({ db, handle }) {
     const running = new Map<string, { abort(): void }>();
+    // 논문별 Claude Code 세션. 기록은 앱 데이터 폴더 아래 고정 폴더 기준으로 Claude Code가 저장한다.
+    const sessions = new ClaudeSessions(join(app.getPath('userData'), 'claude-sessions'));
+    app.on('will-quit', () => sessions.close());
 
     handle(Channels.chatHistory, (_e, docId: string) => history(db, docId));
     handle(Channels.clearChat, (_e, docId: string) => {
       db.run('DELETE FROM chat_messages WHERE doc_id = ?', [docId]);
+      // 새 대화로 시작: Claude Code 세션도 버리고 기록 파일을 지운다
+      const sid = db.get<{ session_id: string }>('SELECT session_id FROM claude_sessions WHERE doc_id = ?', [docId])?.session_id;
+      sessions.closeDoc(docId);
+      if (sid) sessions.deleteSessionFile(sid);
+      db.run('DELETE FROM claude_sessions WHERE doc_id = ?', [docId]);
     });
     handle(Channels.cancelAsk, (_e, requestId: string) => {
       running.get(requestId)?.abort();
@@ -121,16 +132,26 @@ export const askModule: MainModule = {
         ? `<conversation>\n${prior.map((m) => `${m.role === 'user' ? '사용자' : '조교'}: ${m.content}`).join('\n\n')}\n</conversation>\n\n`
         : '';
       const prompt = `<paper>\n${req.paperText}\n</paper>${note}\n\n${convo}이어서 사용자의 새 질문에 답하세요.\n\n사용자: ${userText}`;
-      const job = runClaudeCli({
+      const prevSession = db.get<{ session_id: string }>('SELECT session_id FROM claude_sessions WHERE doc_id = ?', [req.docId])?.session_id ?? null;
+      running.set(req.requestId, { abort: () => sessions.abort() });
+      const r = await sessions.ask({
         exe,
         model,
         system: INSTRUCTIONS,
-        prompt,
+        docId: req.docId,
+        sessionId: prevSession,
+        firstPrompt: () => prompt,
+        followUp: userText,
         onDelta: (text) => send({ requestId: req.requestId, type: 'delta', text }),
       });
-      running.set(req.requestId, job);
-      const r = await job.done;
       running.delete(req.requestId);
+      if (r.sessionId)
+        db.run(
+          'INSERT INTO claude_sessions (doc_id, session_id, updated_at) VALUES (?, ?, ?) ON CONFLICT(doc_id) DO UPDATE SET session_id = excluded.session_id, updated_at = excluded.updated_at',
+          [req.docId, r.sessionId, new Date().toISOString()],
+        );
+      if (r.restarted) console.warn('[ask:cli] 이어 가기에 실패해 새 세션으로 시작했습니다');
+      console.log(`[ask:cli] session ${prevSession && !r.restarted ? 'continued' : 'new'} ${r.sessionId}`);
       if (r.aborted) {
         send({ requestId: req.requestId, type: 'done', message: addMessage(db, req.docId, 'assistant', `${r.text}\n\n(답변을 중단했습니다.)`.trim()) });
       } else if (r.error) {
