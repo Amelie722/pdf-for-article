@@ -82,13 +82,14 @@ async function openPath(path: string): Promise<void> {
 }
 
 async function goHome() {
-  await viewer.close();
-  await koViewer.close();
+  // 화면은 바로 라이브러리로 바꾸고, 문서 정리(PDF 닫기)는 그 뒤에 한다.
+  // 정리가 늦거나 실패해도 라이브러리로 못 가는 일이 없게.
   current = null;
   titleEl.textContent = '';
   document.title = '논문 리더';
   showView('home');
   bus.emit('document:closed', undefined);
+  await Promise.all([viewer.close(), koViewer.close()]).catch((err) => console.error('[app] 문서 닫기 실패', err));
 }
 
 async function openDialog() {

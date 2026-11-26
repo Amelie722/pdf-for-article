@@ -104,7 +104,23 @@ async function noDoi() {
   fs.writeFileSync(path.join(out, 'ijaseit.pdf'), await doc.save());
 }
 
+// 글자 조각이 많은 쪽 (두 단, 쪽당 150줄 남짓): pdf.js 글자 흐름의 한 번에 보내는 양(100개)을 넘긴다
+async function dense() {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.TimesRoman);
+  for (let i = 1; i <= 3; i++) {
+    const p = doc.addPage([595, 842]);
+    for (const [x0, col] of [[40, 'L'], [310, 'R']]) {
+      for (let k = 0; k < 76; k++) {
+        p.drawText(`Learners solve problems with AI tools in class. (${col}${i}-${k + 1})`, { x: x0, y: 800 - k * 10, size: 7.5, font });
+      }
+    }
+  }
+  fs.writeFileSync(path.join(out, 'dense.pdf'), await doc.save());
+}
+
 (async () => {
+  await dense();
   await noDoi();
   await english();
   await korean();

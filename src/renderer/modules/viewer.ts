@@ -89,8 +89,10 @@ export class PdfViewer {
     for (const p of this.pages) p.renderTask?.cancel();
     this.pages = [];
     this.container.innerHTML = '';
-    if (this.pdf) await this.pdf.destroy();
+    // 먼저 비워 둔다: 닫는 사이에 새 문서를 열어도 새 문서를 지우지 않게
+    const pdf = this.pdf;
     this.pdf = null;
+    if (pdf) await pdf.destroy();
   }
 
   private createPage(index: number, w: number, h: number): PageView {
@@ -195,11 +197,15 @@ export class PdfViewer {
     if (p.textBuilt) return;
     p.textBuilt = true;
     p.textLayer.innerHTML = '';
-    let source: ConstructorParameters<typeof pdfjsLib.TextLayer>[0]['textContentSource'] = page.streamTextContent();
+    // 글자 흐름(stream)은 만든 뒤 끝까지 읽지 않으면 PDF 작업자가 그 흐름을 기다리느라 문서 닫기(destroy)가 끝나지 않는다.
+    // 그래서 쓸 것 하나만 만든다: 글꼴을 바꿀 때는 한 번에 받아(getTextContent) 고치고, 아니면 흐름을 그대로 넘긴다.
+    let source: ConstructorParameters<typeof pdfjsLib.TextLayer>[0]['textContentSource'];
     if (this.textFont) {
       const tc = await page.getTextContent();
       for (const st of Object.values(tc.styles)) st.fontFamily = this.textFont;
       source = tc;
+    } else {
+      source = page.streamTextContent();
     }
     const textLayer = new pdfjsLib.TextLayer({
       textContentSource: source,

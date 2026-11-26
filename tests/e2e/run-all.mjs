@@ -59,6 +59,12 @@ const bibPdf = join(work, 'bib', 'ijaseit.pdf');
 copyFileSync(join(fixtures, 'ijaseit.pdf'), bibPdf);
 results.push(run('서지 찾기 (DOI 없는 논문)', 'biblio-test.js', [project, join(work, 'bib', 'data'), bibPdf]));
 
+// 7) 문서 닫기: 글자 조각이 많은 번역본을 연 채 라이브러리로 가기·다시 열기
+mkdirSync(join(work, 'cl'), { recursive: true });
+const clPdf = join(work, 'cl', 'dense.pdf');
+copyFileSync(join(fixtures, 'dense.pdf'), clPdf);
+results.push(run('문서 닫기 (글자 많은 번역본)', 'close-test.js', [project, join(work, 'cl', 'data'), clPdf]));
+
 console.log('\n=== 요약 ===');
 for (const r of results) console.log(`${r.ok ? '통과' : '실패'}  ${r.name}`);
 const failed = results.filter((r) => !r.ok).length;

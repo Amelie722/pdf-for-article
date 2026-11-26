@@ -35,6 +35,24 @@ const check = (n, ok, d = '') => (results.push(ok), console.log(ok ? 'PASS' : 'F
     return { min: Math.min(...v), max: Math.max(...v), n: v.length };
   });
   check('번역본 글자 층이 실제 글자 폭과 맞음 (어긋남 3% 이내)', sx.n > 0 && sx.min > 0.97 && sx.max < 1.03, `늘이기 비율 ${sx.min.toFixed(3)}~${sx.max.toFixed(3)} (${sx.n}줄)`);
+  // 번역본을 연 채로 라이브러리 버튼 → 바로 라이브러리로 가고, 다시 열 수 있어야 한다
+  // (예전엔 번역본 글자 흐름이 닫히지 않아 문서 닫기가 끝나지 않아서 화면이 안 바뀌었다)
+  if (await win.isVisible('#paper-dialog[open]')) await win.click('#paper-dialog button[value=later]');
+  const t0 = Date.now();
+  await win.click('[data-cmd=home]');
+  await until(() => document.body.dataset.view === 'home', 5000).catch(() => {});
+  const homeMs = Date.now() - t0;
+  check('번역본을 연 채 라이브러리 버튼 → 바로 라이브러리', (await win.evaluate(() => document.body.dataset.view)) === 'home' && homeMs < 3000, `${homeMs}ms`);
+  await win.waitForTimeout(500);
+  await app.evaluate(({ BrowserWindow }, p) => BrowserWindow.getAllWindows()[0].webContents.send('documents:open-path-event', p), pdfPath);
+  await until(() => document.body.dataset.view === 'reader' && document.querySelectorAll('#viewer .page').length > 0 && document.querySelectorAll('#viewer-ko .page').length > 0, 20000).catch(() => {});
+  const reopened = await win.evaluate(() => ({ o: document.querySelectorAll('#viewer .page').length, k: document.querySelectorAll('#viewer-ko .page').length }));
+  check('라이브러리에서 다시 열면 원문·번역본 모두 나옴', reopened.o > 0 && reopened.k > 0, JSON.stringify(reopened));
+  await win.waitForTimeout(1500);
+  if (await win.isVisible('#paper-dialog[open]')) await win.click('#paper-dialog button[value=later]');
+  await win.click('[data-cmd=home]');
+  await until(() => document.body.dataset.view === 'home', 5000).catch(() => {});
+  check('두 번째도 라이브러리로 감', (await win.evaluate(() => document.body.dataset.view)) === 'home');
   await app.close();
   console.log(`결과: ${results.filter(Boolean).length}/${results.length} 통과`);
 })().catch((e) => { console.error(e); process.exit(2); });

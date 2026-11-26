@@ -116,15 +116,19 @@ export const translateModule: RendererModule = {
     const hideCovered = (p: { index: number; div: HTMLDivElement; textLayer: HTMLDivElement }) => {
       const mine = covers.filter((c) => c.page === p.index);
       if (!mine.length) return;
+      // 위치를 모두 먼저 읽고 나서 한꺼번에 숨긴다. 읽기·숨기기를 번갈아 하면 숨길 때마다 화면 배치를
+      // 다시 계산해야 해서(글자 조각이 수백 개면 몇 초) 그동안 앱이 멈춘다.
       const box = p.div.getBoundingClientRect();
-      for (const span of p.textLayer.querySelectorAll<HTMLElement>('span')) {
-        if (/[가-힣]/.test(span.textContent ?? '')) continue; // 그려 넣은 한글 줄
-        const r = span.getBoundingClientRect();
-        if (!r.width) continue;
+      const spans = [...p.textLayer.querySelectorAll<HTMLElement>('span')].filter((s) => !/[가-힣]/.test(s.textContent ?? '')); // 한글 줄은 그려 넣은 번역
+      const rects = spans.map((s) => s.getBoundingClientRect());
+      const hide = spans.filter((_, i) => {
+        const r = rects[i];
+        if (!r.width) return false;
         const cx = (r.left + r.width / 2 - box.left) / box.width;
         const cy = (r.top + r.height / 2 - box.top) / box.height;
-        if (mine.some((c) => cx >= c.x && cx <= c.x + c.w && cy >= c.y && cy <= c.y + c.h)) span.classList.add('covered-orig');
-      }
+        return mine.some((c) => cx >= c.x && cx <= c.x + c.w && cy >= c.y && cy <= c.y + c.h);
+      });
+      for (const s of hide) s.classList.add('covered-orig');
     };
     koViewer.onTextLayer(hideCovered);
     const refreshPendingMarks = () => koViewer.pages.forEach(markPending);
