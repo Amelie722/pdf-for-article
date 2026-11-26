@@ -84,6 +84,49 @@ export const askModule: RendererModule = {
     };
     quoteBox.querySelector('[data-act=unquote]')!.addEventListener('click', () => setQuote(null));
 
+    /** 오류 후 다시 묻기용: 마지막 질문 */
+    let lastAsk: { question: string; quote: { text: string; page: number } | null } | null = null;
+    const retry = () => {
+      if (!lastAsk || running) return;
+      input.value = lastAsk.question;
+      setQuote(lastAsk.quote);
+      void send();
+    };
+    const note = (text: string) => {
+      logEl.appendChild(el('div', { class: 'msg note-line' }, text));
+      logEl.scrollTop = logEl.scrollHeight;
+    };
+    const lowerModel = async () => {
+      const i = CLAUDE_MODELS.findIndex((m) => m.id === settings?.claudeModel);
+      const next = CLAUDE_MODELS[i + 1];
+      if (!next) return note('이미 가장 가벼운 모델입니다. Claude Code를 업데이트해 주세요.');
+      settings = await api.setClaudeModel(next.id);
+      await refreshSettings();
+      note(`모델을 ${next.label.replace(/\s*\(.*\)$/, '')}(으)로 바꿨습니다. 다시 질문합니다…`);
+      retry();
+    };
+    const updateCli = async (btn: HTMLButtonElement) => {
+      btn.disabled = true;
+      btn.textContent = '업데이트 중… (1~2분)';
+      const r = await api.cliUpdate();
+      if (r.ok) {
+        note(`Claude Code를 ${r.version} 버전으로 업데이트했습니다. 다시 질문합니다…`);
+        retry();
+      } else {
+        btn.disabled = false;
+        btn.textContent = 'Claude Code 업데이트';
+        const d = el('div', { class: 'msg error' }, '업데이트하지 못했습니다. 잠시 후 다시 눌러 보거나, 한 단계 낮은 모델로 바꿔 보세요.');
+        if (r.detail) {
+          const det = el('details');
+          det.appendChild(el('summary', {}, '자세히'));
+          det.appendChild(el('pre', {}, r.detail));
+          d.appendChild(det);
+        }
+        logEl.appendChild(d);
+        logEl.scrollTop = logEl.scrollHeight;
+      }
+    };
+
     const send = async () => {
       const doc = ctx.currentDoc();
       const question = input.value.trim();
@@ -96,6 +139,7 @@ export const askModule: RendererModule = {
       b.textContent = '논문을 읽는 중…';
       running = { requestId, docId: doc.id, bubble: b, text: '' };
       const q = quote;
+      lastAsk = { question, quote: q };
       input.value = '';
       setQuote(null);
       setRunning(true);
@@ -130,6 +174,8 @@ export const askModule: RendererModule = {
           const err = el('div', { class: 'msg error' });
           err.appendChild(el('div', {}, ev.error));
           if (ev.action === 'settings') err.appendChild(el('button', { 'data-act': 'settings' }, '설정 열기'));
+          if (ev.action === 'update') err.appendChild(el('button', { 'data-act': 'cli-update', class: 'primary' }, 'Claude Code 업데이트'));
+          if (ev.action === 'update' || ev.action === 'model') err.appendChild(el('button', { 'data-act': 'model-down' }, '한 단계 낮은 모델로'));
           if (ev.action === 'login') err.appendChild(el('button', { 'data-act': 'cli-login', class: 'primary' }, 'Claude 로그인'));
           if (ev.action === 'billing') {
             const a = el('a', { href: BILLING_URL, target: '_blank', class: 'err-btn' }, 'Plans & Billing 열기');
@@ -176,6 +222,9 @@ export const askModule: RendererModule = {
         viewer.scrollTo(Number(link.dataset.page));
       }
       if (t.closest('[data-act=settings]')) window.dispatchEvent(new CustomEvent('app:command', { detail: 'settings' }));
+      const upd = t.closest<HTMLButtonElement>('[data-act=cli-update]');
+      if (upd) void updateCli(upd);
+      if (t.closest('[data-act=model-down]')) void lowerModel();
       if (t.closest('[data-act=cli-login]')) window.dispatchEvent(new CustomEvent('app:command', { detail: 'cli-login' }));
       const tab = t.closest<HTMLElement>('[data-tab]')?.dataset.tab;
       if (tab) showSidebarTab(tab);

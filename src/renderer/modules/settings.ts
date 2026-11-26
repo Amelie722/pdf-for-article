@@ -34,6 +34,20 @@ export const settingsModule: RendererModule = {
       loginBtn.disabled = state === 'checking' || state === 'waiting';
       loginBtn.textContent = state === 'in' ? '다시 로그인' : 'Claude 로그인';
     };
+    const versionEl = dlg.querySelector<HTMLElement>('.cli-version')!;
+    const updateBtn = dlg.querySelector<HTMLButtonElement>('[data-act=cli-update]')!;
+    const refreshVersion = async () => {
+      versionEl.textContent = '버전 확인 중…';
+      const v = await api.cliVersion();
+      versionEl.textContent = v ? `Claude Code 버전 ${v}` : '버전을 확인하지 못했습니다.';
+    };
+    updateBtn.addEventListener('click', async () => {
+      updateBtn.disabled = true;
+      versionEl.textContent = '업데이트 중… (1~2분 걸릴 수 있습니다)';
+      const r = await api.cliUpdate();
+      updateBtn.disabled = false;
+      versionEl.textContent = r.ok ? `✓ 최신 버전입니다 (${r.version})` : `업데이트하지 못했습니다 (지금 ${r.version || '알 수 없음'}). 잠시 후 다시 눌러 보세요.`;
+    });
     const refreshLogin = async () => {
       showLogin('checking');
       showLogin(await api.cliLoginState());
@@ -68,8 +82,11 @@ export const settingsModule: RendererModule = {
       const s = await api.getSettings();
       show(s);
       if (!dlg.open) dlg.showModal();
-      dlg.querySelector<HTMLElement>('.cli-login-row')!.hidden = !s.cliPath;
-      if (s.cliPath) void refreshLogin();
+      dlg.querySelectorAll<HTMLElement>('.cli-login-row').forEach((r) => (r.hidden = !s.cliPath));
+      if (s.cliPath) {
+        void refreshLogin();
+        void refreshVersion();
+      }
     };
 
     const run = async (fn: () => Promise<AppSettings>) => {

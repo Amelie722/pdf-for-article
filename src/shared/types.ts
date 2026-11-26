@@ -155,7 +155,15 @@ export type AskEvent =
   | { requestId: string; type: 'error'; error: string; action?: AskErrorAction; detail?: string };
 
 /** 오류 안내에 붙일 버튼: 설정 열기, 결제 페이지 열기 */
-export type AskErrorAction = 'settings' | 'billing' | 'login';
+/** update: Claude Code 업데이트 + 모델 낮추기, model: 모델 낮추기 */
+export type AskErrorAction = 'settings' | 'billing' | 'login' | 'update' | 'model';
+
+export interface CliUpdateResult {
+  ok: boolean;
+  version: string;
+  /** 실패 시 원문 */
+  detail?: string;
+}
 
 /** Claude Code 로그인 상태 */
 export type CliLoginState = 'in' | 'out' | 'unknown';
@@ -206,6 +214,10 @@ export interface Api {
   cliLoginState(): Promise<CliLoginState>;
   /** 로그인 창을 열고, 창이 닫히면 상태를 다시 확인해 돌려준다 */
   cliLogin(): Promise<CliLoginState>;
+  /** Claude Code 버전 (못 찾으면 '') */
+  cliVersion(): Promise<string>;
+  /** claude update 실행 */
+  cliUpdate(): Promise<CliUpdateResult>;
   choosePaperFolder(): Promise<AppSettings>;
   /** 키는 main에서 암호화해 저장한다. 화면으로 다시 돌려주지 않는다. */
   setApiKey(key: string): Promise<AppSettings>;
@@ -251,6 +263,8 @@ export const Channels = {
   setClaudeProvider: 'settings:set-provider',
   cliLoginState: 'settings:cli-login-state',
   cliLogin: 'settings:cli-login',
+  cliVersion: 'settings:cli-version',
+  cliUpdate: 'settings:cli-update',
   choosePaperFolder: 'settings:choose-paper-folder',
   setApiKey: 'settings:set-api-key',
   clearApiKey: 'settings:clear-api-key',
