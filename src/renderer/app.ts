@@ -17,10 +17,38 @@ const bus = new Bus();
 const viewer = new PdfViewer(document.getElementById('viewer')!);
 const koViewer = new PdfViewer(document.getElementById('viewer-ko')!);
 /** 확대·축소는 원문·번역본에 똑같이 적용해 쪽 위치를 맞춘다 */
+/** 지금 쓰고 있는 쪽 보기 (원문/번역본): 마지막으로 누르거나 스크롤·휠 한 쪽 */
+let activeViewer: PdfViewer = viewer;
+const currentActive = (): PdfViewer => {
+  const split = document.body.dataset.split;
+  if (split === 'ko' && koViewer.pdf) return koViewer;
+  if (split !== 'both' || !koViewer.pdf) return viewer;
+  return activeViewer;
+};
+const markActive = () => {
+  const both = document.body.dataset.split === 'both' && !!koViewer.pdf;
+  viewer.container.classList.toggle('active-pane', both && activeViewer === viewer);
+  koViewer.container.classList.toggle('active-pane', both && activeViewer === koViewer);
+};
+for (const v of [viewer, koViewer]) {
+  const pick = () => {
+    if (activeViewer === v) return;
+    activeViewer = v;
+    markActive();
+  };
+  v.container.addEventListener('pointerdown', pick);
+  v.container.addEventListener('wheel', pick, { passive: true });
+}
+new MutationObserver(markActive).observe(document.body, { attributes: true, attributeFilter: ['data-split'] });
+
+/** 확대·축소는 선택된 쪽 기준으로 하고, 다른 쪽도 같은 배율로 맞춘다 (스크롤 맞추기를 위해) */
 const zoomBoth = (fn: (v: PdfViewer) => void) => {
-  fn(viewer);
-  if (koViewer.pdf) {
-    koViewer.setScale(viewer.scale);
+  const a = currentActive();
+  fn(a);
+  const other = a === viewer ? koViewer : viewer;
+  if (other.pdf) {
+    other.setScale(a.scale);
+    other.container.scrollTop = a.container.scrollTop;
   }
 };
 const titleEl = document.getElementById('doc-title')!;
@@ -75,7 +103,7 @@ function showError(err: unknown) {
 window.addEventListener('app:zoom-changed', () => updateZoom());
 
 function updateZoom() {
-  zoomEl.textContent = `${Math.round(viewer.scale * 100)}%`;
+  zoomEl.textContent = `${Math.round(currentActive().scale * 100)}%`;
 }
 
 function command(cmd: string) {

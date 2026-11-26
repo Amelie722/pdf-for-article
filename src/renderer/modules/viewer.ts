@@ -166,7 +166,7 @@ export class PdfViewer {
    * anchor: 이 화면 좌표(마우스 위치)를 기준으로 확대한다
    */
   setScale(scale: number, anchor?: { x: number; y: number }): void {
-    const clamped = Math.min(5, Math.max(0.3, scale));
+    const clamped = Math.min(5, Math.max(0.1, scale));
     if (!this.pdf || Math.abs(clamped - this.scale) < 1e-4) {
       this.scale = clamped;
       return;

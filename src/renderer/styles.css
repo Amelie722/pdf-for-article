@@ -337,3 +337,9 @@ body:not([data-split="both"]) #viewer, body:not([data-split="both"]) #viewer-ko 
 /* ---- 실행 취소 알림 ---- */
 #undo-toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(20px); background: #222; color: #fff; padding: 8px 16px; border-radius: 18px; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 100; }
 #undo-toast.show { opacity: .92; transform: translateX(-50%); }
+
+/* 나란히 보기에서 선택된 쪽 (폭 맞춤·확대 기준) */
+body[data-split="both"] #viewer.active-pane, body[data-split="both"] #viewer-ko.active-pane { box-shadow: inset 0 3px 0 var(--accent); }
+
+/* 스크롤바 자리를 늘 비워 둬서 폭 맞춤 후 스크롤바가 생겨도 폭이 바뀌지 않게 */
+#viewer, #viewer-ko { scrollbar-gutter: stable; }
