@@ -44,6 +44,9 @@ const TRANSLATE_SYSTEM = `당신은 학술 논문 전문 번역가입니다. 영
 - 이미 한국어인 문장은 그대로 둡니다.
 - 글머리 기호·특수 기호(▪, ➢, ✓ 등)는 •, -, → 처럼 흔한 비슷한 기호로 바꿔도 됩니다.`;
 
+/** 번역본 그리기 방식 버전. 바뀌면 예전에 만든 번역본을 저장된 번역으로 다시 그린다 (Claude 호출 없음) */
+const RENDER_VERSION = 2;
+
 /** 한 번에 보내는 양 */
 const MAX_SENTENCES = 60;
 const MAX_CHARS = 12000;
@@ -324,7 +327,8 @@ export const translateModule: MainModule = {
       const { bytes, links } = await renderTranslation(original, pages, translated);
       const outPath = join(dirname(doc.path), `${basename(doc.path, extname(doc.path))}(KO).pdf`);
       await writeFile(outPath, bytes);
-      setRow(docId, { out_path: outPath, links: JSON.stringify(links) });
+      const o = JSON.parse(row(docId)!.options || '{}');
+      setRow(docId, { out_path: outPath, links: JSON.stringify(links), options: JSON.stringify({ ...o, renderVersion: RENDER_VERSION }) });
       return { outPath, links, bytes };
     };
 
@@ -367,7 +371,8 @@ export const translateModule: MainModule = {
         const doc = getDocument(db, docId);
         return { data: bytesOf(await readFile(doc.path)), links: [], outPath: '', pendingPages };
       }
-      if (r.out_path && existsSync(r.out_path)) {
+      const ver = (JSON.parse(r.options || '{}') as { renderVersion?: number }).renderVersion ?? 1;
+      if (r.out_path && existsSync(r.out_path) && ver === RENDER_VERSION) {
         return { data: bytesOf(await readFile(r.out_path)), links: JSON.parse(r.links), outPath: r.out_path, pendingPages };
       }
       // 번역본 파일이 지워졌거나 원본을 옮겼으면 저장된 번역으로 다시 만든다

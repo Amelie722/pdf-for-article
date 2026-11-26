@@ -160,9 +160,26 @@ export async function renderTranslation(
       const sentRects = new Map<number, NormRect[]>();
       for (const r of runs.values()) {
         const baseline = b.y1 - size * 0.95 - r.line * lineH;
-        for (const p of r.parts) page.drawText(p.text, { x: b.x0 + p.x, y: baseline, size, font, color: rgb(0.08, 0.08, 0.1) });
         if (!sentRects.has(r.sent)) sentRects.set(r.sent, []);
         sentRects.get(r.sent)!.push(norm(b.x0 + r.x0, baseline + size * 0.9, b.x0 + r.x1, baseline - size * 0.28));
+      }
+      // 한 줄을 띄어쓰기까지 포함한 하나의 글로 그린다 (단어마다 따로 그리면 글자 선택이 단어 단위로 끊긴다)
+      const spaceW = font.widthOfTextAtSize(' ', size);
+      const lines = new Map<number, Placed[]>();
+      for (const p of lay.placed) {
+        if (!lines.has(p.line)) lines.set(p.line, []);
+        lines.get(p.line)!.push(p);
+      }
+      for (const [line, parts] of lines) {
+        parts.sort((a, c) => a.x - c.x);
+        let text = '';
+        let end = parts[0].x;
+        for (const p of parts) {
+          if (text && p.x - end > spaceW * 0.5) text += ' ';
+          text += p.text;
+          end = p.x + p.w;
+        }
+        page.drawText(text, { x: b.x0 + parts[0].x, y: b.y1 - size * 0.95 - line * lineH, size, font, color: rgb(0.08, 0.08, 0.1) });
       }
       b.sentences.forEach((s, si) =>
         links.push({ id: s.id, page: tp.page, orig: s.rects, ko: sentRects.get(si) ?? [], text: s.text, koText: ko[si] }),
