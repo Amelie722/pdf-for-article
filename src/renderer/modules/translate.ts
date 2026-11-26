@@ -198,7 +198,7 @@ export const translateModule: RendererModule = {
       const pct = i ? Math.round(fraction(i) * 100) : 0;
       btn.style.setProperty('--pct', `${i?.status === 'translating' ? pct : 0}%`);
       btn.classList.toggle('indeterminate', !!extracting || i?.status === 'glossary' || i?.status === 'rendering');
-      btn.textContent = extracting
+      btn.querySelector('.lbl')!.textContent = extracting
         ? '번역 준비 중…'
         : !i || i.status === 'none'
           ? '번역'
