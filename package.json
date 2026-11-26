@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test:e2e": "node tests/e2e/run-all.mjs",
     "start": "npm run build && electron .",
+    "start:debug": "npm run build && electron . --remote-debugging-port=9333",
     "dist:win": "npm run build && electron-builder --win nsis --x64 --publish never"
   },
   "dependencies": {
