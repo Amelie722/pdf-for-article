@@ -162,14 +162,20 @@
   <dialog id="settings-dialog">
     <form method="dialog">
       <h3>설정</h3>
-      <h4>Claude API 키</h4>
-      <p class="hint">논문 질문 기능에 씁니다. 키는 이 PC에 암호화해 저장하며, 질문할 때만 Anthropic으로 보냅니다.
-        키는 <a href="https://console.anthropic.com/settings/keys" target="_blank">Anthropic 콘솔</a>에서 만들 수 있습니다 (쓴 만큼 요금이 나갑니다).</p>
+      <h4>Claude 연결 방식</h4>
+      <label class="check provider"><input type="radio" name="provider" value="cli"> <b>Claude Code (내 Claude 구독)</b> — 추가 결제 없음</label>
+      <p class="hint provider-note">이 PC에 설치·로그인된 Claude Code로 질문합니다. 사용량은 내 Claude 구독 한도에서 차감됩니다.</p>
+      <p class="cli-status"></p>
+      <label class="check provider"><input type="radio" name="provider" value="api"> <b>API 키</b> — 쓴 만큼 Anthropic 크레딧에서 결제</label>
+      <div class="api-box">
+      <p class="hint">키는 이 PC에 암호화해 저장하며, 질문할 때만 Anthropic으로 보냅니다.
+        키는 <a href="https://console.anthropic.com/settings/keys" target="_blank">Anthropic 콘솔</a>에서 만들 수 있습니다.</p>
       <p class="key-status"></p>
       <div class="row">
         <input type="password" name="key" placeholder="sk-ant-로 시작하는 키" autocomplete="off">
         <button type="button" data-act="save-key">저장</button>
         <button type="button" data-act="clear-key">삭제</button>
+      </div>
       </div>
       <h4>질문에 쓸 모델</h4>
       <select name="model"></select>

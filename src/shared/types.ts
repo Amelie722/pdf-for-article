@@ -105,6 +105,9 @@ export interface LibraryItem {
   collectionIds: string[];
 }
 
+/** Claude 연결 방식: Claude Code(사용자 구독) 또는 API 키 */
+export type ClaudeProvider = 'cli' | 'api';
+
 export interface AppSettings {
   /** 논문을 모아 두는 폴더 (비어 있으면 아직 안 정함) */
   paperFolder: string;
@@ -112,6 +115,9 @@ export interface AppSettings {
   claudeModel: string;
   /** API 키가 저장돼 있는지 (키 자체는 화면에 보내지 않는다) */
   hasApiKey: boolean;
+  claudeProvider: ClaudeProvider;
+  /** 찾은 Claude Code 실행 파일 경로 (없으면 '') */
+  cliPath: string;
 }
 
 // ---- Claude 질문 ----
@@ -183,6 +189,7 @@ export interface Api {
   // 설정
   getSettings(): Promise<AppSettings>;
   setClaudeModel(model: string): Promise<AppSettings>;
+  setClaudeProvider(provider: ClaudeProvider): Promise<AppSettings>;
   choosePaperFolder(): Promise<AppSettings>;
   /** 키는 main에서 암호화해 저장한다. 화면으로 다시 돌려주지 않는다. */
   setApiKey(key: string): Promise<AppSettings>;
@@ -224,6 +231,7 @@ export const Channels = {
   removeFromCollection: 'library:remove-from-collection',
   getSettings: 'settings:get',
   setClaudeModel: 'settings:set-model',
+  setClaudeProvider: 'settings:set-provider',
   choosePaperFolder: 'settings:choose-paper-folder',
   setApiKey: 'settings:set-api-key',
   clearApiKey: 'settings:clear-api-key',

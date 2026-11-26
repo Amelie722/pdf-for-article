@@ -23,9 +23,11 @@ export const askModule: RendererModule = {
     let running: { requestId: string; docId: string; bubble: HTMLElement; text: string } | null = null;
     const textCache = new Map<string, Promise<{ text: string; truncatedAtPage?: number }>>();
 
+    const ready = () => !!settings && (settings.claudeProvider === 'cli' ? !!settings.cliPath : settings.hasApiKey);
     const refreshSettings = async () => {
       settings = await api.getSettings();
-      modelEl.textContent = CLAUDE_MODELS.find((m) => m.id === settings!.claudeModel)?.label.replace(/\s*\(.*\)$/, '') ?? '';
+      const model = CLAUDE_MODELS.find((m) => m.id === settings!.claudeModel)?.label.replace(/\s*\(.*\)$/, '') ?? '';
+      modelEl.textContent = `${model} · ${settings.claudeProvider === 'cli' ? '구독' : 'API'}`;
     };
     window.addEventListener('app:settings-changed', (e) => {
       settings = (e as CustomEvent<AppSettings>).detail;
@@ -43,9 +45,13 @@ export const askModule: RendererModule = {
 
     const render = () => {
       logEl.innerHTML = '';
-      if (!settings?.hasApiKey) {
-        logEl.innerHTML = `<div class="ask-empty">Claude에게 논문 내용을 물어보려면 Anthropic API 키가 필요합니다.<br>
-          <button data-act="settings" class="primary">설정에서 API 키 넣기</button></div>`;
+      if (!ready()) {
+        logEl.innerHTML =
+          settings?.claudeProvider === 'api'
+            ? `<div class="ask-empty">API 키 방식으로 설정돼 있는데 키가 없습니다.<br>
+          <button data-act="settings" class="primary">설정 열기</button></div>`
+            : `<div class="ask-empty">이 PC에서 Claude Code를 찾지 못했습니다. Claude Code를 설치·로그인하거나, 설정에서 연결 방식을 바꿔 주세요.<br>
+          <button data-act="settings" class="primary">설정 열기</button></div>`;
         return;
       }
       if (!messages.length && !running) {
@@ -82,7 +88,7 @@ export const askModule: RendererModule = {
       const doc = ctx.currentDoc();
       const question = input.value.trim();
       if (!doc || !viewer.pdf || running || (!question && !quote)) return;
-      if (!settings?.hasApiKey) return render();
+      if (!ready()) return render();
       const requestId = crypto.randomUUID();
       const userContent = quote ? `> (p.${quote.page}) ${quote.text}\n\n${question || '이 부분을 쉽게 설명해 주세요.'}` : question;
       messages.push({ id: requestId, docId: doc.id, role: 'user', content: userContent, createdAt: new Date().toISOString() });

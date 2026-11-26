@@ -14,7 +14,18 @@ export const settingsModule: RendererModule = {
     const folderEl = dlg.querySelector<HTMLElement>('.folder-path')!;
     modelSel.innerHTML = CLAUDE_MODELS.map((m) => `<option value="${m.id}">${escapeHtml(m.label)}</option>`).join('');
 
+    const cliEl = dlg.querySelector<HTMLElement>('.cli-status')!;
+    const apiBox = dlg.querySelector<HTMLElement>('.api-box')!;
+    const radios = dlg.querySelectorAll<HTMLInputElement>('[name=provider]');
+    radios.forEach((r) => r.addEventListener('change', () => r.checked && run(() => api.setClaudeProvider(r.value as 'cli' | 'api'))));
+
     const show = (s: AppSettings) => {
+      radios.forEach((r) => (r.checked = r.value === s.claudeProvider));
+      apiBox.style.opacity = s.claudeProvider === 'api' ? '1' : '.5';
+      cliEl.textContent = s.cliPath
+        ? `✓ Claude Code를 찾았습니다: ${s.cliPath}`
+        : '✕ 이 PC에서 Claude Code를 찾지 못했습니다. claude.com/code 에서 설치하고, 명령 프롬프트에서 claude 를 실행해 로그인해 주세요.';
+      cliEl.style.color = s.cliPath ? '#1b5e20' : '#8a1c13';
       statusEl.textContent = s.hasApiKey ? '✓ API 키가 저장돼 있습니다.' : 'API 키가 없습니다. 질문 기능을 쓰려면 키를 넣어 주세요.';
       statusEl.style.color = s.hasApiKey ? '#1b5e20' : '#8a1c13';
       modelSel.value = s.claudeModel;

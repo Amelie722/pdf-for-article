@@ -14,6 +14,11 @@ export const settingsModule: MainModule = {
       return readSettings(db);
     });
 
+    handle(Channels.setClaudeProvider, (_e, provider: string) => {
+      setSetting(db, 'claudeProvider', provider === 'api' ? 'api' : 'cli');
+      return readSettings(db);
+    });
+
     handle(Channels.choosePaperFolder, async () => {
       await choosePaperFolder(db, getWindow());
       return readSettings(db);

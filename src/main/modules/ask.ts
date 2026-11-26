@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import type { WebContents } from 'electron';
 import { AskErrorAction, AskEvent, AskRequest, Channels, ChatMessage } from '../../shared/types';
 import type { Db } from '../db';
+import { runClaudeCli } from '../claude-cli';
 import { loadApiKey, readSettings } from '../settings-store';
 import type { MainModule } from './types';
 
@@ -95,10 +96,48 @@ export const askModule: MainModule = {
       running.get(requestId)?.abort();
     });
 
+    /** Claude Code(구독)로 답하기. 대화 기록은 한 번에 프롬프트로 넣는다. */
+    const runCli = async (send: (ev: AskEvent) => void, req: AskRequest, exe: string, model: string) => {
+      const prior = history(db, req.docId);
+      const userText = questionText(req);
+      const userMsg = addMessage(db, req.docId, 'user', userText);
+      const note = req.truncatedAtPage ? `\n(논문이 길어서 p.${req.truncatedAtPage}까지만 포함했습니다.)` : '';
+      const convo = prior.length
+        ? `<conversation>\n${prior.map((m) => `${m.role === 'user' ? '사용자' : '조교'}: ${m.content}`).join('\n\n')}\n</conversation>\n\n`
+        : '';
+      const prompt = `<paper>\n${req.paperText}\n</paper>${note}\n\n${convo}이어서 사용자의 새 질문에 답하세요.\n\n사용자: ${userText}`;
+      const job = runClaudeCli({
+        exe,
+        model,
+        system: INSTRUCTIONS,
+        prompt,
+        onDelta: (text) => send({ requestId: req.requestId, type: 'delta', text }),
+      });
+      running.set(req.requestId, job);
+      const r = await job.done;
+      running.delete(req.requestId);
+      if (r.aborted) {
+        send({ requestId: req.requestId, type: 'done', message: addMessage(db, req.docId, 'assistant', `${r.text}\n\n(답변을 중단했습니다.)`.trim()) });
+      } else if (r.error) {
+        console.error('[ask:cli]', r.error.detail);
+        if (r.text) addMessage(db, req.docId, 'assistant', `${r.text}\n\n(오류로 중간에 끊겼습니다.)`);
+        else db.run('DELETE FROM chat_messages WHERE id = ?', [userMsg.id]);
+        send({ requestId: req.requestId, type: 'error', ...r.error });
+      } else {
+        send({ requestId: req.requestId, type: 'done', message: addMessage(db, req.docId, 'assistant', r.text) });
+      }
+    };
+
     const run = async (sender: WebContents, req: AskRequest) => {
       const send = (ev: AskEvent) => {
         if (!sender.isDestroyed()) sender.send(Channels.askEvent, ev);
       };
+      const settings = readSettings(db);
+      if (settings.claudeProvider === 'cli') {
+        if (!settings.cliPath)
+          return send({ requestId: req.requestId, type: 'error', error: '이 PC에서 Claude Code를 찾지 못했습니다. Claude Code를 설치하거나, 설정에서 연결 방식을 API 키로 바꿔 주세요.', action: 'settings' });
+        return runCli(send, req, settings.cliPath, settings.claudeModel);
+      }
       const apiKey = loadApiKey(db);
       if (!apiKey) return send({ requestId: req.requestId, type: 'error', error: '설정에서 Anthropic API 키를 먼저 넣어 주세요.', action: 'settings' });
       const { claudeModel } = readSettings(db);

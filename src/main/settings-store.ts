@@ -1,6 +1,7 @@
 // 설정 값 읽기·쓰기 (settings 테이블). 여러 모듈이 함께 쓴다.
 import { safeStorage } from 'electron';
 import { AppSettings, CLAUDE_MODELS } from '../shared/types';
+import { findClaudeCli } from './claude-cli';
 import type { Db } from './db';
 
 export function getSetting(db: Db, key: string): string {
@@ -17,6 +18,8 @@ export function readSettings(db: Db): AppSettings {
     paperFolder: getSetting(db, 'paperFolder'),
     claudeModel: CLAUDE_MODELS.some((m) => m.id === model) ? model : CLAUDE_MODELS[0].id,
     hasApiKey: !!getSetting(db, 'apiKeyEnc'),
+    claudeProvider: getSetting(db, 'claudeProvider') === 'api' ? 'api' : 'cli',
+    cliPath: findClaudeCli(),
   };
 }
 

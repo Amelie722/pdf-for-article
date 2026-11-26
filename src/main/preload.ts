@@ -31,6 +31,7 @@ const api: Api = {
   removeFromCollection: (collectionId, docIds) => ipcRenderer.invoke(Channels.removeFromCollection, collectionId, docIds),
   getSettings: () => ipcRenderer.invoke(Channels.getSettings),
   setClaudeModel: (model) => ipcRenderer.invoke(Channels.setClaudeModel, model),
+  setClaudeProvider: (provider) => ipcRenderer.invoke(Channels.setClaudeProvider, provider),
   choosePaperFolder: () => ipcRenderer.invoke(Channels.choosePaperFolder),
   setApiKey: (key) => ipcRenderer.invoke(Channels.setApiKey, key),
   clearApiKey: () => ipcRenderer.invoke(Channels.clearApiKey),
