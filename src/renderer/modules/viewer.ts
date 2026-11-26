@@ -30,7 +30,11 @@ export class PdfViewer {
   private visible = new Set<number>();
   private pageListeners: ((page: PageView) => void)[] = [];
 
-  constructor(readonly container: HTMLElement) {
+  /**
+   * textFont: 글자 층(선택용 투명 글자)에 쓸 글꼴. 번역본은 맑은 고딕으로 그렸으므로 같은 글꼴로 재야
+   * 드래그한 자리와 하이라이트 자리가 정확히 맞는다 (기본 sans-serif로 재면 한글·영문 폭 비율이 달라 어긋남).
+   */
+  constructor(readonly container: HTMLElement, private readonly textFont?: string) {
     this.observer = new IntersectionObserver(
       (entries) => {
         for (const e of entries) {
@@ -191,8 +195,14 @@ export class PdfViewer {
     if (p.textBuilt) return;
     p.textBuilt = true;
     p.textLayer.innerHTML = '';
+    let source: ConstructorParameters<typeof pdfjsLib.TextLayer>[0]['textContentSource'] = page.streamTextContent();
+    if (this.textFont) {
+      const tc = await page.getTextContent();
+      for (const st of Object.values(tc.styles)) st.fontFamily = this.textFont;
+      source = tc;
+    }
     const textLayer = new pdfjsLib.TextLayer({
-      textContentSource: page.streamTextContent(),
+      textContentSource: source,
       container: p.textLayer,
       viewport: vp,
     });

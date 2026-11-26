@@ -16,7 +16,7 @@ const api = window.api;
 window.addEventListener('unhandledrejection', (e) => console.error('[renderer] 처리되지 않은 오류', e.reason));
 const bus = new Bus();
 const viewer = new PdfViewer(document.getElementById('viewer')!);
-const koViewer = new PdfViewer(document.getElementById('viewer-ko')!);
+const koViewer = new PdfViewer(document.getElementById('viewer-ko')!, '"Malgun Gothic", "맑은 고딕", sans-serif');
 /** 확대·축소는 원문·번역본에 똑같이 적용해 쪽 위치를 맞춘다 */
 /** 지금 쓰고 있는 쪽 보기 (원문/번역본): 마지막으로 누르거나 스크롤·휠 한 쪽 */
 let activeViewer: PdfViewer = viewer;

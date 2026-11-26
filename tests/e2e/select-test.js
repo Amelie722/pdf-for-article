@@ -28,6 +28,13 @@ const check = (n, ok, d = '') => (results.push(ok), console.log(ok ? 'PASS' : 'F
   });
   check('번역본 글자가 줄 단위 덩어리 (단어 단위 아님)', r.avgLen > 15 && r.hasSpaces, `한글 조각 ${r.spans}개, 평균 ${r.avgLen}자 · "${r.sample}"`);
   check('한 줄 선택이 끊기지 않음', r.rects <= 2, `선택 사각형 ${r.rects}개`);
+  // 글자 층을 번역본과 같은 글꼴로 재면 늘이기 비율이 거의 1 → 드래그한 자리와 하이라이트 자리가 맞는다
+  const sx = await win.evaluate(() => {
+    const spans = [...document.querySelectorAll('#viewer-ko .page[data-page="2"] .textLayer span')].filter((s) => /[가-힣]/.test(s.textContent) && s.textContent.length > 10);
+    const v = spans.map((s) => Number((s.style.transform.match(/scaleX\(([\d.]+)\)/) ?? [])[1] ?? 1));
+    return { min: Math.min(...v), max: Math.max(...v), n: v.length };
+  });
+  check('번역본 글자 층이 실제 글자 폭과 맞음 (어긋남 3% 이내)', sx.n > 0 && sx.min > 0.97 && sx.max < 1.03, `늘이기 비율 ${sx.min.toFixed(3)}~${sx.max.toFixed(3)} (${sx.n}줄)`);
   await app.close();
   console.log(`결과: ${results.filter(Boolean).length}/${results.length} 통과`);
 })().catch((e) => { console.error(e); process.exit(2); });
