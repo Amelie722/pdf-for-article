@@ -1,7 +1,7 @@
 {
   "name": "pdf-for-article",
   "productName": "논문 리더",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "논문 전용 PDF 리더: 하이라이트, 메모, 서지관리, 번역",
   "main": "dist/main/main.js",
   "author": "Amelie722",
@@ -14,6 +14,7 @@
     "dist:win": "npm run build && electron-builder --win nsis --x64 --publish never"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "1.14.0",
     "electron-updater": "6.3.9",
     "pdfjs-dist": "4.10.38",
     "sql.js": "1.12.0"

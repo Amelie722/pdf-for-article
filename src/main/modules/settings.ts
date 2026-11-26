@@ -1,0 +1,34 @@
+// 설정 모듈: 논문 폴더, Claude 모델, API 키(암호화 저장).
+import { CLAUDE_MODELS, Channels } from '../../shared/types';
+import { clearApiKey, readSettings, saveApiKey, setSetting } from '../settings-store';
+import { choosePaperFolder } from './paper';
+import type { MainModule } from './types';
+
+export const settingsModule: MainModule = {
+  id: 'settings',
+  setup({ db, handle, getWindow }) {
+    handle(Channels.getSettings, () => readSettings(db));
+
+    handle(Channels.setClaudeModel, (_e, model: string) => {
+      if (CLAUDE_MODELS.some((m) => m.id === model)) setSetting(db, 'claudeModel', model);
+      return readSettings(db);
+    });
+
+    handle(Channels.choosePaperFolder, async () => {
+      await choosePaperFolder(db, getWindow());
+      return readSettings(db);
+    });
+
+    handle(Channels.setApiKey, (_e, key: string) => {
+      const k = key.trim();
+      if (!k.startsWith('sk-ant-')) throw new Error('Anthropic API 키는 sk-ant- 로 시작합니다.');
+      saveApiKey(db, k);
+      return readSettings(db);
+    });
+
+    handle(Channels.clearApiKey, () => {
+      clearApiKey(db);
+      return readSettings(db);
+    });
+  },
+};

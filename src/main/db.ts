@@ -26,6 +26,46 @@ const MIGRATIONS: string[] = [
      updated_at TEXT NOT NULL
    );
    CREATE INDEX idx_annotations_doc ON annotations(doc_id, page);`,
+  // v2: 논문 서지, 컬렉션, 설정, Claude 대화 기록
+  `CREATE TABLE papers (
+     doc_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+     is_paper INTEGER NOT NULL,
+     score INTEGER NOT NULL DEFAULT 0,
+     doi TEXT NOT NULL DEFAULT '',
+     title TEXT NOT NULL DEFAULT '',
+     authors TEXT NOT NULL DEFAULT '[]',
+     year INTEGER,
+     journal TEXT NOT NULL DEFAULT '',
+     source TEXT NOT NULL DEFAULT 'pdf',
+     confirmed INTEGER NOT NULL DEFAULT 0,
+     prompt_state TEXT NOT NULL DEFAULT '',
+     updated_at TEXT NOT NULL
+   );
+   CREATE TABLE collections (
+     id TEXT PRIMARY KEY,
+     name TEXT NOT NULL,
+     parent_id TEXT REFERENCES collections(id) ON DELETE CASCADE,
+     sort INTEGER NOT NULL DEFAULT 0,
+     created_at TEXT NOT NULL
+   );
+   CREATE TABLE collection_items (
+     collection_id TEXT NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+     doc_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+     added_at TEXT NOT NULL,
+     PRIMARY KEY (collection_id, doc_id)
+   );
+   CREATE TABLE settings (
+     key TEXT PRIMARY KEY,
+     value TEXT NOT NULL
+   );
+   CREATE TABLE chat_messages (
+     id TEXT PRIMARY KEY,
+     doc_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+     role TEXT NOT NULL,
+     content TEXT NOT NULL,
+     created_at TEXT NOT NULL
+   );
+   CREATE INDEX idx_chat_doc ON chat_messages(doc_id, created_at);`,
 ];
 
 export class Db {

@@ -34,9 +34,7 @@ async function openPath(path: string): Promise<void> {
     }
     const pdf = await viewer.load(data);
     current = doc;
-    titleEl.textContent = doc.fileName;
-    titleEl.title = doc.path;
-    document.title = `${doc.fileName} - 논문 리더`;
+    showDocTitle(doc);
     showView('reader');
     viewer.fitWidth();
     updateZoom();
@@ -90,6 +88,19 @@ function command(cmd: string) {
       window.dispatchEvent(new CustomEvent('app:command', { detail: cmd }));
   }
 }
+
+function showDocTitle(doc: DocumentRecord) {
+  titleEl.textContent = doc.fileName;
+  titleEl.title = doc.path;
+  document.title = `${doc.fileName} - 논문 리더`;
+}
+
+// 파일 이름 변경·이동 후 제목 표시 갱신
+bus.on('document:updated', ({ doc }) => {
+  if (current?.id !== doc.id) return;
+  current = doc;
+  showDocTitle(doc);
+});
 
 const ctx: RendererContext = { api, bus, viewer, currentDoc: () => current, openPath };
 for (const m of modules) m.setup(ctx);

@@ -1,0 +1,189 @@
+// Claude 질문 패널: 지금 읽는 논문에 대해 묻고 답을 받는다. 선택한 문장을 인용해 물을 수도 있다.
+import { AppSettings, AskEvent, CLAUDE_MODELS, ChatMessage } from '../../shared/types';
+import { fullText } from '../pdftext';
+import { el, escapeHtml, renderMarkdown, showSidebarTab } from '../ui';
+import type { RendererContext, RendererModule } from './types';
+
+export const askModule: RendererModule = {
+  id: 'ask',
+  setup(ctx: RendererContext) {
+    const { api, bus, viewer } = ctx;
+    const logEl = document.getElementById('ask-log')!;
+    const form = document.getElementById('ask-form') as HTMLFormElement;
+    const input = form.querySelector('textarea')!;
+    const sendBtn = form.querySelector<HTMLButtonElement>('[type=submit]')!;
+    const stopBtn = form.querySelector<HTMLButtonElement>('[data-act=stop]')!;
+    const modelEl = form.querySelector<HTMLElement>('.ask-model')!;
+    const quoteBox = document.getElementById('ask-quote')!;
+
+    let settings: AppSettings | null = null;
+    let quote: { text: string; page: number } | null = null;
+    let running: { requestId: string; docId: string; bubble: HTMLElement; text: string } | null = null;
+    const textCache = new Map<string, Promise<{ text: string; truncatedAtPage?: number }>>();
+
+    const refreshSettings = async () => {
+      settings = await api.getSettings();
+      modelEl.textContent = CLAUDE_MODELS.find((m) => m.id === settings!.claudeModel)?.label.replace(/\s*\(.*\)$/, '') ?? '';
+    };
+    window.addEventListener('app:settings-changed', (e) => {
+      settings = (e as CustomEvent<AppSettings>).detail;
+      void refreshSettings().then(render);
+    });
+
+    let messages: ChatMessage[] = [];
+
+    const bubble = (m: { role: string; content: string }) => {
+      const b = el('div', { class: `msg ${m.role}` });
+      if (m.role === 'assistant') b.innerHTML = renderMarkdown(m.content);
+      else b.textContent = m.content;
+      return b;
+    };
+
+    const render = () => {
+      logEl.innerHTML = '';
+      if (!settings?.hasApiKey) {
+        logEl.innerHTML = `<div class="ask-empty">Claude에게 논문 내용을 물어보려면 Anthropic API 키가 필요합니다.<br>
+          <button data-act="settings" class="primary">설정에서 API 키 넣기</button></div>`;
+        return;
+      }
+      if (!messages.length && !running) {
+        logEl.innerHTML = `<div class="ask-empty">이 논문에 대해 무엇이든 물어보세요.<br>
+          예) 이 논문의 연구 질문과 핵심 결과를 정리해 줘 · 연구 방법의 한계는? · 3장의 통계 분석을 쉽게 설명해 줘<br><br>
+          본문에서 글자를 드래그한 뒤 <b>Claude에게 묻기</b>를 누르면 그 부분을 인용해 물을 수 있습니다.<br>
+          답변의 (p.N)을 누르면 그 쪽으로 이동합니다.</div>`;
+        return;
+      }
+      for (const m of messages) logEl.appendChild(bubble(m));
+      if (running) logEl.appendChild(running.bubble);
+      logEl.scrollTop = logEl.scrollHeight;
+    };
+
+    const reload = async () => {
+      const doc = ctx.currentDoc();
+      messages = doc ? await api.chatHistory(doc.id) : [];
+      render();
+    };
+
+    const setRunning = (on: boolean) => {
+      sendBtn.disabled = on;
+      stopBtn.hidden = !on;
+    };
+
+    const setQuote = (q: { text: string; page: number } | null) => {
+      quote = q;
+      quoteBox.hidden = !q;
+      if (q) quoteBox.querySelector('blockquote')!.innerHTML = `<b>p.${q.page}</b> ${escapeHtml(q.text)}`;
+    };
+    quoteBox.querySelector('[data-act=unquote]')!.addEventListener('click', () => setQuote(null));
+
+    const send = async () => {
+      const doc = ctx.currentDoc();
+      const question = input.value.trim();
+      if (!doc || !viewer.pdf || running || (!question && !quote)) return;
+      if (!settings?.hasApiKey) return render();
+      const requestId = crypto.randomUUID();
+      const userContent = quote ? `> (p.${quote.page}) ${quote.text}\n\n${question || '이 부분을 쉽게 설명해 주세요.'}` : question;
+      messages.push({ id: requestId, docId: doc.id, role: 'user', content: userContent, createdAt: new Date().toISOString() });
+      const b = el('div', { class: 'msg assistant pending' });
+      b.textContent = '논문을 읽는 중…';
+      running = { requestId, docId: doc.id, bubble: b, text: '' };
+      const q = quote;
+      input.value = '';
+      setQuote(null);
+      setRunning(true);
+      render();
+      try {
+        if (!textCache.has(doc.id)) textCache.set(doc.id, fullText(viewer.pdf));
+        const { text, truncatedAtPage } = await textCache.get(doc.id)!;
+        await api.ask({ requestId, docId: doc.id, question, quote: q ?? undefined, paperText: text, truncatedAtPage });
+      } catch (err) {
+        textCache.delete(doc.id);
+        onEvent({ requestId, type: 'error', error: err instanceof Error ? err.message : String(err) });
+      }
+    };
+
+    const onEvent = (ev: AskEvent) => {
+      if (!running || ev.requestId !== running.requestId) return;
+      const r = running;
+      if (ev.type === 'delta') {
+        r.text += ev.text;
+        r.bubble.innerHTML = renderMarkdown(r.text);
+        const nearBottom = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 80;
+        if (nearBottom) logEl.scrollTop = logEl.scrollHeight;
+        return;
+      }
+      running = null;
+      setRunning(false);
+      if (ctx.currentDoc()?.id !== r.docId) return;
+      if (ev.type === 'done') {
+        void reload();
+      } else {
+        void reload().then(() => {
+          const err = el('div', { class: 'msg error' }, ev.error);
+          logEl.appendChild(err);
+          if (/API 키/.test(ev.error)) {
+            const btn = el('button', { 'data-act': 'settings' }, '설정 열기');
+            err.appendChild(el('br'));
+            err.appendChild(btn);
+          }
+          logEl.scrollTop = logEl.scrollHeight;
+        });
+      }
+    };
+    api.onAskEvent(onEvent);
+
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      void send();
+    });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        void send();
+      }
+    });
+    stopBtn.addEventListener('click', () => running && void api.cancelAsk(running.requestId));
+    form.querySelector('[data-act=clear]')!.addEventListener('click', async () => {
+      const doc = ctx.currentDoc();
+      if (!doc || running || !messages.length) return;
+      if (!confirm('이 논문의 Claude 대화 기록을 모두 지울까요?')) return;
+      await api.clearChat(doc.id);
+      await reload();
+    });
+
+    // 답변 안의 (p.N) → 그 쪽으로 이동, 설정 버튼
+    document.getElementById('sidebar')!.addEventListener('click', (e) => {
+      const t = e.target as HTMLElement;
+      const link = t.closest<HTMLElement>('.page-link');
+      if (link) {
+        e.preventDefault();
+        viewer.scrollTo(Number(link.dataset.page));
+      }
+      if (t.closest('[data-act=settings]')) window.dispatchEvent(new CustomEvent('app:command', { detail: 'settings' }));
+      const tab = t.closest<HTMLElement>('[data-tab]')?.dataset.tab;
+      if (tab) showSidebarTab(tab);
+    });
+
+    const openPanel = () => {
+      showSidebarTab('ask');
+      input.focus();
+    };
+    bus.on('ask:quote', (q) => {
+      setQuote(q);
+      openPanel();
+    });
+    window.addEventListener('app:command', (e) => {
+      if ((e as CustomEvent).detail === 'ask' && ctx.currentDoc()) openPanel();
+    });
+
+    bus.on('document:opened', () => {
+      setQuote(null);
+      void reload();
+    });
+    bus.on('document:closed', () => {
+      messages = [];
+      setQuote(null);
+    });
+    void refreshSettings().then(render);
+  },
+};

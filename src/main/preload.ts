@@ -1,6 +1,6 @@
 // renderer(화면)에 안전하게 노출하는 함수 모음.
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import { Api, Channels } from '../shared/types';
+import { Api, AskEvent, Channels } from '../shared/types';
 
 const api: Api = {
   openFileDialog: () => ipcRenderer.invoke(Channels.openFileDialog),
@@ -16,6 +16,31 @@ const api: Api = {
   addAnnotation: (a) => ipcRenderer.invoke(Channels.addAnnotation, a),
   updateAnnotation: (id, patch) => ipcRenderer.invoke(Channels.updateAnnotation, id, patch),
   deleteAnnotation: (id) => ipcRenderer.invoke(Channels.deleteAnnotation, id),
+  getPaper: (docId) => ipcRenderer.invoke(Channels.getPaper, docId),
+  detectPaper: (docId, probe) => ipcRenderer.invoke(Channels.detectPaper, docId, probe),
+  updatePaper: (docId, patch) => ipcRenderer.invoke(Channels.updatePaper, docId, patch),
+  lookupDoi: (doi) => ipcRenderer.invoke(Channels.lookupDoi, doi),
+  renameDocument: (docId, fileName) => ipcRenderer.invoke(Channels.renameDocument, docId, fileName),
+  moveToPaperFolder: (docId) => ipcRenderer.invoke(Channels.moveToPaperFolder, docId),
+  listLibrary: () => ipcRenderer.invoke(Channels.listLibrary),
+  listCollections: () => ipcRenderer.invoke(Channels.listCollections),
+  createCollection: (name, parentId) => ipcRenderer.invoke(Channels.createCollection, name, parentId),
+  renameCollection: (id, name) => ipcRenderer.invoke(Channels.renameCollection, id, name),
+  deleteCollection: (id) => ipcRenderer.invoke(Channels.deleteCollection, id),
+  addToCollection: (collectionId, docIds) => ipcRenderer.invoke(Channels.addToCollection, collectionId, docIds),
+  removeFromCollection: (collectionId, docIds) => ipcRenderer.invoke(Channels.removeFromCollection, collectionId, docIds),
+  getSettings: () => ipcRenderer.invoke(Channels.getSettings),
+  setClaudeModel: (model) => ipcRenderer.invoke(Channels.setClaudeModel, model),
+  choosePaperFolder: () => ipcRenderer.invoke(Channels.choosePaperFolder),
+  setApiKey: (key) => ipcRenderer.invoke(Channels.setApiKey, key),
+  clearApiKey: () => ipcRenderer.invoke(Channels.clearApiKey),
+  chatHistory: (docId) => ipcRenderer.invoke(Channels.chatHistory, docId),
+  clearChat: (docId) => ipcRenderer.invoke(Channels.clearChat, docId),
+  ask: (req) => ipcRenderer.invoke(Channels.ask, req),
+  cancelAsk: (requestId) => ipcRenderer.invoke(Channels.cancelAsk, requestId),
+  onAskEvent: (cb) => {
+    ipcRenderer.on(Channels.askEvent, (_e, ev: AskEvent) => cb(ev));
+  },
 };
 
 contextBridge.exposeInMainWorld('api', api);

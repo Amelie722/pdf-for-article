@@ -1,6 +1,6 @@
 // 하이라이트·메모: 글자 선택 → 색 선택 또는 메모 → 저장, 페이지 위에 표시, 오른쪽 목록.
 import type { Annotation, NormRect } from '../../shared/types';
-import { el, escapeHtml, openNoteEditor } from '../ui';
+import { el, escapeHtml, openNoteEditor, showSidebarTab } from '../ui';
 import type { RendererContext, RendererModule } from './types';
 import type { PageView } from './viewer';
 
@@ -90,7 +90,9 @@ export const annotationsModule: RendererModule = {
     toolbar.innerHTML =
       COLORS.map(
         (c) => `<button class="swatch" data-color="${c.value}" title="${c.label} 하이라이트" style="background:${c.value}"></button>`,
-      ).join('') + `<button class="note-btn" data-action="note" title="메모 남기기">메모</button>`;
+      ).join('') +
+      `<button class="note-btn" data-action="note" title="메모 남기기">메모</button>` +
+      `<button class="ask-btn" data-action="ask" title="선택한 부분을 인용해 Claude에게 질문">Claude에게 묻기</button>`;
     toolbar.addEventListener('mousedown', (e) => e.preventDefault()); // 선택 유지
 
     let pending: PageSelection[] = [];
@@ -139,6 +141,13 @@ export const annotationsModule: RendererModule = {
       const btn = (e.target as HTMLElement).closest('button');
       if (!btn) return;
       if (btn.dataset.color) return create(btn.dataset.color, '');
+      if (btn.dataset.action === 'ask') {
+        const sel = pending;
+        hideToolbar();
+        window.getSelection()?.removeAllRanges();
+        if (sel.length) bus.emit('ask:quote', { text: sel.map((s) => s.text).join(' '), page: sel[0].page.index });
+        return;
+      }
       if (btn.dataset.action === 'note') {
         const sel = pending;
         const quote = sel.map((s) => s.text).join(' ');
@@ -182,7 +191,7 @@ export const annotationsModule: RendererModule = {
     });
 
     const focusCard = (id: string) => {
-      document.body.classList.remove('sidebar-hidden');
+      showSidebarTab('notes');
       const card = listEl.querySelector<HTMLElement>(`[data-id="${id}"]`);
       if (!card) return;
       card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });

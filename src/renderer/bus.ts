@@ -1,12 +1,20 @@
 // 화면 쪽 모듈끼리 주고받는 이벤트. 모듈은 서로를 직접 부르지 않고 이벤트로 연결한다.
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import type { DocumentRecord } from '../shared/types';
+import type { DocumentRecord, PaperMeta } from '../shared/types';
 
 export interface BusEvents {
   'document:opened': { doc: DocumentRecord; pdf: PDFDocumentProxy };
   'document:closed': undefined;
   'annotations:changed': { docId: string };
   'viewer:pages-rendered': { page: number };
+  /** 파일 이름 변경·이동으로 문서 정보가 바뀜 */
+  'document:updated': { doc: DocumentRecord };
+  /** 논문 판정·서지가 바뀜 */
+  'paper:changed': { docId: string; paper: PaperMeta };
+  /** 선택한 문장으로 Claude에게 질문 시작 */
+  'ask:quote': { text: string; page: number };
+  /** 라이브러리 목록을 다시 읽어야 함 */
+  'library:changed': undefined;
 }
 
 type Handler<T> = (payload: T) => void;

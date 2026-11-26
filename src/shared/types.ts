@@ -49,6 +49,98 @@ export interface OpenedFile {
   data: Uint8Array;
 }
 
+// ---- 논문 (2단계) ----
+
+export interface Author {
+  /** 성 (한국 저자는 이름 전체를 여기에 둘 수 있다) */
+  family: string;
+  given: string;
+}
+
+/** 문서를 열 때 화면에서 PDF로부터 읽어 main에 넘기는 정보 */
+export interface PaperProbe {
+  numPages: number;
+  info: { title?: string; author?: string; subject?: string; keywords?: string };
+  /** 앞 3쪽 본문 */
+  headText: string;
+  /** 마지막 2쪽 본문 (참고문헌 확인용) */
+  tailText: string;
+  /** 1쪽에서 가장 큰 글씨 줄 (제목 후보) */
+  largestText: string;
+}
+
+/** 이 문서에 대해 "다시 묻지 않기"를 골랐는지 등 */
+export type PromptState = '' | 'later' | 'never' | 'done';
+
+export interface PaperMeta {
+  docId: string;
+  isPaper: boolean;
+  /** 논문 판정 점수 (참고용) */
+  score: number;
+  doi: string;
+  title: string;
+  authors: Author[];
+  year: number | null;
+  journal: string;
+  /** 서지를 Crossref에서 가져왔는지 */
+  source: 'crossref' | 'pdf' | 'user';
+  /** 사용자가 서지를 확인·수정했는지 */
+  confirmed: boolean;
+  /** 논문 확인 창 (이름 변경·폴더 이동) 응답 상태 */
+  promptState: PromptState;
+}
+
+export type PaperPatch = Partial<Pick<PaperMeta, 'isPaper' | 'doi' | 'title' | 'authors' | 'year' | 'journal' | 'confirmed' | 'promptState'>>;
+
+export interface Collection {
+  id: string;
+  name: string;
+  parentId: string | null;
+  sort: number;
+}
+
+export interface LibraryItem {
+  doc: DocumentRecord;
+  paper: PaperMeta | null;
+  collectionIds: string[];
+}
+
+export interface AppSettings {
+  /** 논문을 모아 두는 폴더 (비어 있으면 아직 안 정함) */
+  paperFolder: string;
+  /** 질문에 쓰는 Claude 모델 ID */
+  claudeModel: string;
+  /** API 키가 저장돼 있는지 (키 자체는 화면에 보내지 않는다) */
+  hasApiKey: boolean;
+}
+
+// ---- Claude 질문 ----
+
+export interface ChatMessage {
+  id: string;
+  docId: string;
+  role: 'user' | 'assistant';
+  content: string;
+  createdAt: string;
+}
+
+export interface AskRequest {
+  requestId: string;
+  docId: string;
+  question: string;
+  /** 선택한 문장에서 시작한 질문이면 그 문장과 쪽 */
+  quote?: { text: string; page: number };
+  /** [p.N] 표시가 붙은 논문 본문 */
+  paperText: string;
+  /** 본문이 너무 길어 잘랐으면 보낸 마지막 쪽 */
+  truncatedAtPage?: number;
+}
+
+export type AskEvent =
+  | { requestId: string; type: 'delta'; text: string }
+  | { requestId: string; type: 'done'; message: ChatMessage }
+  | { requestId: string; type: 'error'; error: string };
+
 /** renderer에서 window.api로 부르는 함수 목록 (preload가 구현) */
 export interface Api {
   openFileDialog(): Promise<string | null>;
@@ -62,6 +154,44 @@ export interface Api {
   addAnnotation(a: NewAnnotation): Promise<Annotation>;
   updateAnnotation(id: string, patch: AnnotationPatch): Promise<Annotation>;
   deleteAnnotation(id: string): Promise<void>;
+
+  // 논문
+  getPaper(docId: string): Promise<PaperMeta | null>;
+  /** 문서 내용을 보고 논문인지 판정, 서지 추출 (DOI가 있으면 Crossref 조회). 이미 판정했으면 저장된 값 */
+  detectPaper(docId: string, probe: PaperProbe): Promise<PaperMeta>;
+  updatePaper(docId: string, patch: PaperPatch): Promise<PaperMeta>;
+  /** DOI로 Crossref에서 서지를 다시 가져온다 (저장하지 않고 돌려만 준다) */
+  lookupDoi(doi: string): Promise<Partial<PaperMeta> | null>;
+  /** 파일 이름 변경. 같은 이름이 있으면 번호를 붙인다. */
+  renameDocument(docId: string, fileName: string): Promise<DocumentRecord>;
+  /** 논문 폴더로 이동. 폴더가 안 정해졌으면 고르는 창을 띄운다. 취소하면 null */
+  moveToPaperFolder(docId: string): Promise<DocumentRecord | null>;
+
+  // 라이브러리·컬렉션
+  listLibrary(): Promise<LibraryItem[]>;
+  listCollections(): Promise<Collection[]>;
+  createCollection(name: string, parentId: string | null): Promise<Collection>;
+  renameCollection(id: string, name: string): Promise<void>;
+  /** 하위 컬렉션도 함께 지운다. 논문 파일은 지우지 않는다. */
+  deleteCollection(id: string): Promise<void>;
+  addToCollection(collectionId: string, docIds: string[]): Promise<void>;
+  removeFromCollection(collectionId: string, docIds: string[]): Promise<void>;
+
+  // 설정
+  getSettings(): Promise<AppSettings>;
+  setClaudeModel(model: string): Promise<AppSettings>;
+  choosePaperFolder(): Promise<AppSettings>;
+  /** 키는 main에서 암호화해 저장한다. 화면으로 다시 돌려주지 않는다. */
+  setApiKey(key: string): Promise<AppSettings>;
+  clearApiKey(): Promise<AppSettings>;
+
+  // Claude 질문
+  chatHistory(docId: string): Promise<ChatMessage[]>;
+  clearChat(docId: string): Promise<void>;
+  /** 답변은 onAskEvent로 조금씩 온다 */
+  ask(req: AskRequest): Promise<void>;
+  cancelAsk(requestId: string): Promise<void>;
+  onAskEvent(cb: (e: AskEvent) => void): void;
 }
 
 /** IPC 채널 이름. 모듈 이름을 앞에 붙인다. */
@@ -76,4 +206,34 @@ export const Channels = {
   addAnnotation: 'annotations:add',
   updateAnnotation: 'annotations:update',
   deleteAnnotation: 'annotations:delete',
+  getPaper: 'paper:get',
+  detectPaper: 'paper:detect',
+  updatePaper: 'paper:update',
+  lookupDoi: 'paper:lookup-doi',
+  renameDocument: 'paper:rename',
+  moveToPaperFolder: 'paper:move-to-folder',
+  listLibrary: 'library:list',
+  listCollections: 'library:collections',
+  createCollection: 'library:create-collection',
+  renameCollection: 'library:rename-collection',
+  deleteCollection: 'library:delete-collection',
+  addToCollection: 'library:add-to-collection',
+  removeFromCollection: 'library:remove-from-collection',
+  getSettings: 'settings:get',
+  setClaudeModel: 'settings:set-model',
+  choosePaperFolder: 'settings:choose-paper-folder',
+  setApiKey: 'settings:set-api-key',
+  clearApiKey: 'settings:clear-api-key',
+  chatHistory: 'ask:history',
+  clearChat: 'ask:clear',
+  ask: 'ask:send',
+  cancelAsk: 'ask:cancel',
+  askEvent: 'ask:event',
 } as const;
+
+/** 질문에 쓸 수 있는 Claude 모델 (첫 번째가 기본값) */
+export const CLAUDE_MODELS = [
+  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5 (가장 정확, 기본값)' },
+  { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 (빠르고 저렴)' },
+  { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5 (가장 빠르고 저렴)' },
+] as const;

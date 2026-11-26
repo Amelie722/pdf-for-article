@@ -9,7 +9,12 @@ import type { ModuleContext } from './modules/types';
 import { checkForUpdatesManually, setupUpdater } from './updater';
 
 // 데이터 폴더를 영문 이름으로 고정 (Windows: %APPDATA%\\PaperReader)
-app.setPath('userData', join(app.getPath('appData'), 'PaperReader'));
+// 개발 모드(npm start)는 PaperReader-dev 를 써서 설치본의 데이터와 섞이지 않게 하고,
+// 설치본과 동시에 실행할 수 있게 한다 (단일 실행 잠금도 데이터 폴더 기준).
+const userDataName = app.isPackaged ? 'PaperReader' : 'PaperReader-dev';
+// 자동 테스트는 PAPER_READER_DATA_DIR로 임시 폴더를 쓴다 (개발 모드에서만)
+const testDataDir = !app.isPackaged ? process.env.PAPER_READER_DATA_DIR : undefined;
+app.setPath('userData', testDataDir || join(app.getPath('appData'), userDataName));
 
 let win: BrowserWindow | null = null;
 let db: Db | null = null;
@@ -60,7 +65,9 @@ function buildMenu(): void {
         label: '파일',
         submenu: [
           { label: 'PDF 열기…', accelerator: 'CmdOrCtrl+O', click: send('open') },
-          { label: '홈', accelerator: 'CmdOrCtrl+H', click: send('home') },
+          { label: '라이브러리', accelerator: 'CmdOrCtrl+H', click: send('home') },
+          { type: 'separator' },
+          { label: '설정…', accelerator: 'CmdOrCtrl+,', click: send('settings') },
           { type: 'separator' },
           { label: '종료', role: 'quit' },
         ],
@@ -73,6 +80,8 @@ function buildMenu(): void {
           { label: '폭 맞춤', accelerator: 'CmdOrCtrl+0', click: send('zoom-fit') },
           { type: 'separator' },
           { label: '하이라이트·메모 모아보기', accelerator: 'CmdOrCtrl+Shift+A', click: send('collection') },
+          { label: '서지 정보·논문 모드', accelerator: 'CmdOrCtrl+I', click: send('paper-info') },
+          { label: 'Claude에게 질문', accelerator: 'CmdOrCtrl+K', click: send('ask') },
           { type: 'separator' },
           { label: '개발자 도구', role: 'toggleDevTools' },
         ],

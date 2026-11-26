@@ -7,7 +7,7 @@ import { Channels, DocumentRecord, OpenedFile } from '../../shared/types';
 import type { Db } from '../db';
 import type { MainModule } from './types';
 
-interface DocRow {
+export interface DocRow {
   id: string;
   path: string;
   file_name: string;
@@ -15,13 +15,20 @@ interface DocRow {
   last_opened_at: string;
 }
 
-const toRecord = (r: DocRow): DocumentRecord => ({
+export const toRecord = (r: DocRow): DocumentRecord => ({
   id: r.id,
   path: r.path,
   fileName: r.file_name,
   addedAt: r.added_at,
   lastOpenedAt: r.last_opened_at,
 });
+
+/** 문서 한 건. 없으면 오류 */
+export function getDocument(db: Db, id: string): DocumentRecord {
+  const row = db.get<DocRow>('SELECT * FROM documents WHERE id = ?', [id]);
+  if (!row) throw new Error(`문서를 찾을 수 없습니다: ${id}`);
+  return toRecord(row);
+}
 
 export async function openDocument(db: Db, path: string): Promise<OpenedFile> {
   const buf = await readFile(path);

@@ -9,9 +9,10 @@
 </head>
 <body data-view="home">
   <header class="toolbar">
-    <button data-cmd="home" title="홈 (Ctrl+H)">⌂ 홈</button>
+    <button data-cmd="home" title="라이브러리 (Ctrl+H)">⌂ 라이브러리</button>
     <button data-cmd="open" title="PDF 열기 (Ctrl+O)">열기</button>
     <span id="doc-title" class="doc-title"></span>
+    <button id="paper-chip" class="reader-only paper-chip" title="서지 정보·논문 모드 (Ctrl+I)" hidden></button>
     <span class="spacer"></span>
     <span class="reader-only zoom">
       <button data-cmd="zoom-out" title="축소 (Ctrl+-)">−</button>
@@ -20,24 +21,81 @@
       <button data-cmd="zoom-fit" title="폭 맞춤 (Ctrl+0)">폭 맞춤</button>
     </span>
     <button id="btn-collection" title="하이라이트·메모 모아보기 (Ctrl+Shift+A)">모아보기</button>
-    <button class="reader-only" data-cmd="toggle-sidebar" title="오른쪽 목록 열기/닫기">목록</button>
+    <button class="reader-only" data-cmd="ask" title="Claude에게 질문 (Ctrl+K)">질문</button>
+    <button class="reader-only" data-cmd="toggle-sidebar" title="오른쪽 패널 열기/닫기">패널</button>
+    <button data-cmd="settings" title="설정 (Ctrl+,)">설정</button>
   </header>
 
   <main>
     <section id="home">
-      <div class="home-inner">
-        <h1>논문 리더</h1>
-        <p>PDF를 이 창에 끌어다 놓거나 <button data-cmd="open">PDF 열기</button>를 누르세요.</p>
-        <h2>최근 문서</h2>
-        <ul id="recent-list"></ul>
+      <nav class="lib-tree">
+        <div class="lib-tree-head">
+          <strong>컬렉션</strong>
+          <span class="spacer"></span>
+          <button data-lib="new" title="새 컬렉션">+ 새 컬렉션</button>
+        </div>
+        <ul id="lib-tree"></ul>
+        <div class="lib-tree-actions">
+          <button data-lib="sub" title="선택한 컬렉션 안에 컬렉션 만들기">하위 추가</button>
+          <button data-lib="rename">이름 변경</button>
+          <button data-lib="delete">삭제</button>
+        </div>
+      </nav>
+      <div class="lib-main">
+        <div class="lib-bar">
+          <h2 id="lib-title">전체</h2>
+          <span id="lib-count" class="badge"></span>
+          <button id="lib-unlink" hidden title="선택한 논문을 이 컬렉션에서 빼기 (Delete)">컬렉션에서 빼기</button>
+          <span class="spacer"></span>
+          <label class="check"><input type="checkbox" id="lib-papers-only"> 논문만</label>
+          <input id="lib-search" type="search" placeholder="검색 (저자, 제목, 학술지, 파일명)">
+          <button data-cmd="open" class="primary">PDF 열기</button>
+        </div>
+        <div class="lib-table-wrap">
+          <table id="lib-table">
+            <thead>
+              <tr>
+                <th data-sort="author" style="width:18%">저자</th>
+                <th data-sort="year" style="width:7%">연도</th>
+                <th data-sort="title">제목</th>
+                <th data-sort="journal" style="width:20%">학술지</th>
+                <th data-sort="added" style="width:11%">추가일</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="lib-hint">더블클릭: 열기 · 왼쪽 컬렉션으로 끌어다 놓기: 분류 (Ctrl·Shift로 여러 개 선택) · PDF 파일을 창에 끌어다 놓으면 열립니다</p>
       </div>
     </section>
 
     <section id="reader">
       <div id="viewer" class="pdfViewer"></div>
       <aside id="sidebar">
-        <h2>하이라이트·메모 <span id="annotation-count" class="badge">0</span></h2>
-        <div id="annotation-list"></div>
+        <div class="tabs">
+          <button data-tab="notes" class="active">하이라이트·메모 <span id="annotation-count" class="badge">0</span></button>
+          <button data-tab="ask">Claude 질문</button>
+        </div>
+        <div class="tab-panel" data-panel="notes">
+          <div id="annotation-list"></div>
+        </div>
+        <div class="tab-panel ask-panel" data-panel="ask" hidden>
+          <div id="ask-log" class="ask-log"></div>
+          <div id="ask-quote" class="ask-quote" hidden>
+            <blockquote></blockquote>
+            <button class="icon" data-act="unquote" title="인용 빼기">✕</button>
+          </div>
+          <form id="ask-form">
+            <textarea rows="3" placeholder="이 논문에 대해 물어보세요 (Enter 보내기, Shift+Enter 줄바꿈)"></textarea>
+            <div class="ask-actions">
+              <button type="button" data-act="clear" title="이 논문의 대화 기록 지우기">대화 지우기</button>
+              <span class="ask-model"></span>
+              <span class="spacer"></span>
+              <button type="button" data-act="stop" hidden>중단</button>
+              <button type="submit" class="primary">보내기</button>
+            </div>
+          </form>
+        </div>
       </aside>
     </section>
   </main>
@@ -53,6 +111,71 @@
         <button value="cancel">취소</button>
         <button value="save" class="primary">저장</button>
       </menu>
+    </form>
+  </dialog>
+
+  <dialog id="text-dialog">
+    <form method="dialog">
+      <h3></h3>
+      <input type="text" class="text-input">
+      <menu>
+        <button value="cancel" formnovalidate>취소</button>
+        <button value="save" class="primary">확인</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <dialog id="paper-dialog" class="wide">
+    <form method="dialog">
+      <h3 class="pd-title">서지 정보</h3>
+      <p class="pd-sub"></p>
+      <label class="check"><input type="checkbox" name="isPaper"> 이 문서는 논문입니다 (논문 모드)</label>
+      <div class="pd-grid">
+        <label>DOI</label>
+        <div class="row"><input name="doi" placeholder="10.xxxx/xxxx"><button type="button" data-act="lookup" title="Crossref에서 서지 가져오기">DOI로 가져오기</button></div>
+        <label>제목</label>
+        <input name="title">
+        <label>저자</label>
+        <textarea name="authors" rows="3" placeholder="한 줄에 한 명. 영문은 성, 이름 (예: Smith, John) / 한국 저자는 이름 전체 (예: 김철수)"></textarea>
+        <label>연도</label>
+        <input name="year" inputmode="numeric" class="short">
+        <label>학술지</label>
+        <input name="journal">
+      </div>
+      <fieldset class="pd-files">
+        <legend>파일 정리</legend>
+        <label class="check"><input type="checkbox" name="doRename"> 파일 이름 바꾸기</label>
+        <input name="fileName" class="pd-filename">
+        <label class="check"><input type="checkbox" name="doMove"> 논문 폴더로 옮기기</label>
+        <small class="pd-folder"></small>
+      </fieldset>
+      <p class="pd-status"></p>
+      <menu>
+        <button value="never" formnovalidate title="이 문서는 이 창을 자동으로 띄우지 않습니다 (Ctrl+I로 언제든 다시 열 수 있음)">이 문서는 다시 묻지 않기</button>
+        <span class="spacer"></span>
+        <button value="later" formnovalidate>나중에</button>
+        <button value="apply" class="primary">적용</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <dialog id="settings-dialog">
+    <form method="dialog">
+      <h3>설정</h3>
+      <h4>Claude API 키</h4>
+      <p class="hint">논문 질문 기능에 씁니다. 키는 이 PC에 암호화해 저장하며, 질문할 때만 Anthropic으로 보냅니다.
+        키는 <a href="https://console.anthropic.com/settings/keys" target="_blank">Anthropic 콘솔</a>에서 만들 수 있습니다 (쓴 만큼 요금이 나갑니다).</p>
+      <p class="key-status"></p>
+      <div class="row">
+        <input type="password" name="key" placeholder="sk-ant-로 시작하는 키" autocomplete="off">
+        <button type="button" data-act="save-key">저장</button>
+        <button type="button" data-act="clear-key">삭제</button>
+      </div>
+      <h4>질문에 쓸 모델</h4>
+      <select name="model"></select>
+      <h4>논문 폴더</h4>
+      <div class="row"><code class="folder-path"></code><button type="button" data-act="folder">폴더 바꾸기</button></div>
+      <menu><button value="close" class="primary">닫기</button></menu>
     </form>
   </dialog>
 

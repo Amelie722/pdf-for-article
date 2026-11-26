@@ -1,6 +1,10 @@
 // 등록된 기능 모듈 목록. 새 모듈은 여기에 한 줄 추가한다.
 import { annotationsModule } from './annotations';
+import { askModule } from './ask';
 import { documentsModule } from './documents';
+import { libraryModule } from './library';
+import { paperModule } from './paper';
+import { settingsModule } from './settings';
 import type { MainModule } from './types';
 
-export const modules: MainModule[] = [documentsModule, annotationsModule];
+export const modules: MainModule[] = [documentsModule, annotationsModule, paperModule, libraryModule, settingsModule, askModule];

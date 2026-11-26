@@ -1,0 +1,153 @@
+// Claude 질문 모듈: 지금 읽는 논문 본문을 바탕으로 질문에 답한다 (Anthropic API, 스트리밍, 프롬프트 캐싱).
+// API 키는 main에서만 꺼내 쓰고 화면으로 보내지 않는다.
+import Anthropic from '@anthropic-ai/sdk';
+import { randomUUID } from 'node:crypto';
+import type { WebContents } from 'electron';
+import { AskEvent, AskRequest, Channels, ChatMessage } from '../../shared/types';
+import type { Db } from '../db';
+import { loadApiKey, readSettings } from '../settings-store';
+import type { MainModule } from './types';
+
+const INSTRUCTIONS = `당신은 대학원생이 학술 논문을 읽도록 돕는 연구 조교입니다.
+<paper> 안의 글은 사용자가 지금 읽고 있는 논문 본문이며, 각 쪽 앞에 [p.N] 표시가 있습니다.
+
+답변 규칙:
+- 한국어로 답합니다.
+- 학술 용어·고유 용어는 처음 나올 때 원문을 괄호로 함께 적습니다. 예: 자기지도학습(self-supervised learning)
+- 논문 내용을 근거로 말할 때는 근거가 있는 쪽을 (p.N) 형식으로 적습니다.
+- 논문에 없는 내용은 일반 지식이라고 밝히고, 확실하지 않으면 모른다고 말합니다.
+- 질문에 맞는 길이로 간결하게 답하고, 필요하면 개조식으로 정리합니다.`;
+
+/** 거절 시 서버에서 다른 모델로 이어 받는 기능을 지원하는 모델 */
+const FALLBACK_MODELS = new Set(['claude-opus-5-5', 'claude-sonnet-5-5']);
+
+interface ChatRow {
+  id: string;
+  doc_id: string;
+  role: string;
+  content: string;
+  created_at: string;
+}
+
+const toMessage = (r: ChatRow): ChatMessage => ({
+  id: r.id,
+  docId: r.doc_id,
+  role: r.role as ChatMessage['role'],
+  content: r.content,
+  createdAt: r.created_at,
+});
+
+function history(db: Db, docId: string): ChatMessage[] {
+  return db.all<ChatRow>('SELECT * FROM chat_messages WHERE doc_id = ? ORDER BY created_at, rowid', [docId]).map(toMessage);
+}
+
+function addMessage(db: Db, docId: string, role: ChatMessage['role'], content: string): ChatMessage {
+  const m: ChatMessage = { id: randomUUID(), docId, role, content, createdAt: new Date().toISOString() };
+  db.run('INSERT INTO chat_messages (id, doc_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)', [
+    m.id,
+    m.docId,
+    m.role,
+    m.content,
+    m.createdAt,
+  ]);
+  return m;
+}
+
+/** 사용자 질문을 API로 보낼 글로 (인용이 있으면 앞에 붙인다) */
+function questionText(req: AskRequest): string {
+  if (!req.quote) return req.question.trim();
+  const quoted = req.quote.text.replace(/\s+/g, ' ').trim();
+  return `다음 부분에 대한 질문입니다 (p.${req.quote.page}):\n> ${quoted}\n\n${req.question.trim() || '이 부분을 쉽게 설명해 주세요.'}`;
+}
+
+function errorText(err: unknown): string {
+  if (err instanceof Anthropic.AuthenticationError) return 'API 키가 올바르지 않습니다. 설정에서 키를 다시 넣어 주세요.';
+  if (err instanceof Anthropic.PermissionDeniedError) return '이 API 키로는 선택한 모델을 쓸 수 없습니다. 설정에서 다른 모델을 골라 보세요.';
+  if (err instanceof Anthropic.NotFoundError) return '선택한 모델을 찾을 수 없습니다. 설정에서 다른 모델을 골라 보세요.';
+  if (err instanceof Anthropic.RateLimitError) return '요청이 너무 많거나 크레딧이 부족합니다. 잠시 후 다시 시도하거나 Anthropic 콘솔에서 결제 상태를 확인해 주세요.';
+  if (err instanceof Anthropic.BadRequestError) return `요청이 거절되었습니다: ${err.message}`;
+  if (err instanceof Anthropic.APIConnectionError) return '인터넷에 연결할 수 없습니다. 연결을 확인해 주세요.';
+  if (err instanceof Anthropic.APIError) return `Claude API 오류 (${err.status ?? '알 수 없음'}): ${err.message}`;
+  return err instanceof Error ? err.message : String(err);
+}
+
+export const askModule: MainModule = {
+  id: 'ask',
+  setup({ db, handle }) {
+    const running = new Map<string, { abort(): void }>();
+
+    handle(Channels.chatHistory, (_e, docId: string) => history(db, docId));
+    handle(Channels.clearChat, (_e, docId: string) => {
+      db.run('DELETE FROM chat_messages WHERE doc_id = ?', [docId]);
+    });
+    handle(Channels.cancelAsk, (_e, requestId: string) => {
+      running.get(requestId)?.abort();
+    });
+
+    const run = async (sender: WebContents, req: AskRequest) => {
+      const send = (ev: AskEvent) => {
+        if (!sender.isDestroyed()) sender.send(Channels.askEvent, ev);
+      };
+      const apiKey = loadApiKey(db);
+      if (!apiKey) return send({ requestId: req.requestId, type: 'error', error: '설정에서 Anthropic API 키를 먼저 넣어 주세요.' });
+      const { claudeModel } = readSettings(db);
+
+      const prior = history(db, req.docId);
+      const userText = questionText(req);
+      const userMsg = addMessage(db, req.docId, 'user', userText);
+
+      const note = req.truncatedAtPage ? `\n(논문이 길어서 p.${req.truncatedAtPage}까지만 포함했습니다.)` : '';
+      const client = new Anthropic({ apiKey });
+      const base = {
+        model: claudeModel,
+        max_tokens: 64000,
+        // 본문 블록까지 캐시해서 같은 논문에 다시 물을 때 비용·시간을 줄인다
+        system: [
+          { type: 'text' as const, text: INSTRUCTIONS },
+          { type: 'text' as const, text: `<paper>\n${req.paperText}\n</paper>${note}`, cache_control: { type: 'ephemeral' as const } },
+        ],
+        messages: [
+          ...prior.map((m) => ({ role: m.role, content: m.content })),
+          { role: 'user' as const, content: userText },
+        ],
+      };
+      const stream = FALLBACK_MODELS.has(claudeModel)
+        ? client.beta.messages.stream({ ...base, betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' })
+        : client.beta.messages.stream(base);
+      running.set(req.requestId, stream);
+
+      let text = '';
+      try {
+        for await (const event of stream) {
+          if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
+            text += event.delta.text;
+            send({ requestId: req.requestId, type: 'delta', text: event.delta.text });
+          }
+        }
+        const final = await stream.finalMessage();
+        if (final.stop_reason === 'refusal') text += '\n\n(Claude가 이 질문에는 답하지 않았습니다.)';
+        else if (final.stop_reason === 'max_tokens') text += '\n\n(답변이 길어 중간에 끊겼습니다.)';
+        console.log('[ask] usage', final.usage);
+        send({ requestId: req.requestId, type: 'done', message: addMessage(db, req.docId, 'assistant', text) });
+      } catch (err) {
+        if (err instanceof Anthropic.APIUserAbortError) {
+          const msg = addMessage(db, req.docId, 'assistant', `${text}\n\n(답변을 중단했습니다.)`.trim());
+          send({ requestId: req.requestId, type: 'done', message: msg });
+        } else {
+          console.error('[ask]', err);
+          // 답을 전혀 못 받은 질문은 기록에서 빼서, 다시 물을 때 같은 질문이 두 번 쌓이지 않게 한다
+          if (text) addMessage(db, req.docId, 'assistant', `${text}\n\n(오류로 중간에 끊겼습니다.)`);
+          else db.run('DELETE FROM chat_messages WHERE id = ?', [userMsg.id]);
+          send({ requestId: req.requestId, type: 'error', error: errorText(err) });
+        }
+      } finally {
+        running.delete(req.requestId);
+      }
+    };
+
+    // 답변은 ask:event로 흘려보내고, 호출 자체는 바로 끝낸다
+    handle(Channels.ask, (e, req: AskRequest) => {
+      void run(e.sender, req);
+    });
+  },
+};
