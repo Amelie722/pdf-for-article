@@ -272,6 +272,8 @@ export interface Api {
   /** 용어집을 확정하고 번역 시작 (이미 번역한 쪽은 건너뜀). 진행은 onTranslationEvent로 */
   startTranslation(docId: string, glossary: GlossaryEntry[]): Promise<void>;
   cancelTranslation(docId: string): Promise<void>;
+  /** 지금 보고 있는 쪽을 알려 그 쪽부터 번역하게 한다 */
+  focusTranslation(docId: string, page: number): Promise<void>;
   /** 번역본 PDF와 문장 위치 */
   openTranslation(docId: string): Promise<OpenedTranslation | null>;
   /** 번역 기록·번역본 삭제 */
@@ -327,6 +329,7 @@ export const Channels = {
   prepareTranslation: 'translate:prepare',
   startTranslation: 'translate:start',
   cancelTranslation: 'translate:cancel',
+  focusTranslation: 'translate:focus',
   openTranslation: 'translate:open',
   deleteTranslation: 'translate:delete',
   translationEvent: 'translate:event',

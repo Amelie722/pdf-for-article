@@ -44,21 +44,25 @@ export class PdfViewer {
     this.pageListeners.push(fn);
   }
 
-  async load(data: Uint8Array): Promise<PDFDocumentProxy> {
-    await this.close();
+  /** keepScroll: 같은 문서를 새로 고칠 때 보던 위치 유지 (번역본 갱신용) */
+  async load(data: Uint8Array, keepScroll = false): Promise<PDFDocumentProxy> {
+    // 새 문서를 먼저 읽고 쪽 크기를 구한 뒤에 기존 화면을 바꾼다 (번역본을 다시 불러올 때 깜빡임을 줄임)
     const pdf = await pdfjsLib.getDocument({
       data,
       cMapUrl: './cmaps/',
       cMapPacked: true,
       standardFontDataUrl: './standard_fonts/',
     }).promise;
-    this.pdf = pdf;
+    const sizes: Array<[number, number]> = [];
     for (let i = 1; i <= pdf.numPages; i++) {
-      const page = await pdf.getPage(i);
-      const vp = page.getViewport({ scale: 1 });
-      this.pages.push(this.createPage(i, vp.width, vp.height));
+      const vp = (await pdf.getPage(i)).getViewport({ scale: 1 });
+      sizes.push([vp.width, vp.height]);
     }
-    this.container.scrollTop = 0;
+    const keepTop = this.container.scrollTop;
+    await this.close();
+    this.pdf = pdf;
+    sizes.forEach(([w, h], k) => this.pages.push(this.createPage(k + 1, w, h)));
+    this.container.scrollTop = keepScroll ? keepTop : 0;
     return pdf;
   }
 

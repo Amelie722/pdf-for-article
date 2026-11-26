@@ -87,6 +87,8 @@ export interface OpenedTranslation {
   data: Uint8Array;
   links: SentenceLink[];
   outPath: string;
+  /** 아직 번역하지 않은 쪽 (번역 중·멈춤일 때). 번역본 보기에서 흐리게 표시한다 */
+  pendingPages: number[];
 }
 
 export interface TranslateOptions {

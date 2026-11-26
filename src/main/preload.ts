@@ -48,6 +48,7 @@ const api: Api = {
   prepareTranslation: (docId, pages, opts) => ipcRenderer.invoke(Channels.prepareTranslation, docId, pages, opts),
   startTranslation: (docId, glossary) => ipcRenderer.invoke(Channels.startTranslation, docId, glossary),
   cancelTranslation: (docId) => ipcRenderer.invoke(Channels.cancelTranslation, docId),
+  focusTranslation: (docId, page) => ipcRenderer.invoke(Channels.focusTranslation, docId, page),
   openTranslation: (docId) => ipcRenderer.invoke(Channels.openTranslation, docId),
   deleteTranslation: (docId) => ipcRenderer.invoke(Channels.deleteTranslation, docId),
   onTranslationEvent: (cb) => {

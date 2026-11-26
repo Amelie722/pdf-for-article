@@ -59,6 +59,11 @@ export const translateModule: MainModule = {
     /** 작업 중 실시간 진행 (DB에는 저장하지 않음) */
     const live = new Map<string, LiveProgress>();
     let lastEmit = 0;
+    /** 사용자가 보고 있는 쪽: 이 쪽부터 번역한다 */
+    const focus = new Map<string, number>();
+    handle(Channels.focusTranslation, (_e, docId: string, page: number) => {
+      focus.set(docId, page);
+    });
 
     const row = (docId: string) => db.get<Row>('SELECT * FROM translations WHERE doc_id = ?', [docId]);
     const setRow = (docId: string, patch: Partial<Omit<Row, 'doc_id'>>) => {
@@ -95,6 +100,7 @@ export const translateModule: MainModule = {
       };
     };
 
+    const doneCount = (docId: string) => db.get<{ n: number }>('SELECT COUNT(*) AS n FROM translation_pages WHERE doc_id = ?', [docId])?.n ?? 0;
     const emit = (docId: string) => {
       const win = getWindow();
       const i = info(docId);
@@ -186,10 +192,16 @@ export const translateModule: MainModule = {
       };
       setLive(docId, { stage: 'translate', stageStartedAt: runStart, sentDone: base, sentTotal, currentPage: 0, etaMs: null });
       emit(docId);
+      /** 다음에 번역할 쪽: 보고 있는 쪽부터 뒤로, 그다음 앞쪽 */
+      const nextPage = () => {
+        const todo = pages.filter((p) => !isDone(p));
+        if (!todo.length) return undefined;
+        const f = focus.get(docId) ?? todo[0].page;
+        return todo.find((p) => p.page >= f) ?? todo[0];
+      };
       try {
-        for (const p of pages) {
+        for (let p = nextPage(); p; p = nextPage()) {
           if (job.canceled) break;
-          if (isDone(p)) continue;
           const sents = p.blocks.filter((b) => !b.skip).flatMap((b) => b.sentences.map((s) => ({ id: s.id, text: s.text })));
           let pageDone = 0;
           progress(base, p.page);
@@ -233,6 +245,8 @@ export const translateModule: MainModule = {
           db.run('INSERT OR REPLACE INTO translation_pages (doc_id, page, result) VALUES (?, ?, ?)', [docId, p.page, JSON.stringify(result)]);
           base += sentsOf(p);
           progress(base, p.page);
+          // 쪽이 끝날 때마다 번역본을 다시 만들어 저장한다 (바로 보이고, 껐다 켜도 남게)
+          await render(docId).catch((err) => console.error('[translate] 중간 저장 실패', err));
           emit(docId);
         }
         if (job.canceled) {
@@ -291,14 +305,22 @@ export const translateModule: MainModule = {
 
     handle(Channels.openTranslation, async (_e, docId: string): Promise<OpenedTranslation | null> => {
       const r = row(docId);
-      if (!r || r.status !== 'done') return null;
+      if (!r || r.status === 'none' || r.status === 'glossary' || r.status === 'review' && !doneCount(docId)) return null;
+      const pages = translatable(JSON.parse(r.pages) as TPage[]);
+      const doneSet = new Set(db.all<{ page: number }>('SELECT page FROM translation_pages WHERE doc_id = ?', [docId]).map((x) => x.page));
+      const pendingPages = r.status === 'done' ? [] : pages.filter((p) => !doneSet.has(p.page)).map((p) => p.page);
+      const bytesOf = (buf: Buffer) => new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+      // 아직 한 쪽도 안 끝났으면 원문을 그대로 보여 준다 (모든 쪽 '번역 대기')
+      if (!doneSet.size) {
+        const doc = getDocument(db, docId);
+        return { data: bytesOf(await readFile(doc.path)), links: [], outPath: '', pendingPages };
+      }
       if (r.out_path && existsSync(r.out_path)) {
-        const buf = await readFile(r.out_path);
-        return { data: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength), links: JSON.parse(r.links), outPath: r.out_path };
+        return { data: bytesOf(await readFile(r.out_path)), links: JSON.parse(r.links), outPath: r.out_path, pendingPages };
       }
       // 번역본 파일이 지워졌거나 원본을 옮겼으면 저장된 번역으로 다시 만든다
       const made = await render(docId);
-      return { data: made.bytes, links: made.links, outPath: made.outPath };
+      return { data: made.bytes, links: made.links, outPath: made.outPath, pendingPages };
     });
 
     handle(Channels.deleteTranslation, async (_e, docId: string) => {

@@ -26,7 +26,8 @@ export const translateModule: RendererModule = {
       if (!koViewer.pdf) s = 'orig';
       document.body.dataset.split = s;
       toggle.querySelectorAll<HTMLElement>('[data-split]').forEach((b) => b.classList.toggle('active', b.dataset.split === s));
-      if (koViewer.pdf) localStorage.setItem(SPLIT_KEY, s);
+      const doc = ctx.currentDoc();
+      if (koViewer.pdf && doc) localStorage.setItem(`${SPLIT_KEY}.${doc.id}`, s);
       // 폭이 바뀌었으니 다시 맞춘다
       requestAnimationFrame(() => {
         if (s === 'ko') koViewer.fitWidth();
@@ -52,16 +53,57 @@ export const translateModule: RendererModule = {
     viewer.container.addEventListener('scroll', sync(viewer.container, koViewer.container));
     koViewer.container.addEventListener('scroll', sync(koViewer.container, viewer.container));
 
-    const loadTranslation = async (docId: string) => {
-      const t = await api.openTranslation(docId);
-      if (!t || ctx.currentDoc()?.id !== docId) return;
-      await koViewer.load(t.data);
-      koViewer.setScale(viewer.scale);
-      loadedFor = docId;
-      toggle.hidden = false;
-      setSplit((localStorage.getItem(SPLIT_KEY) as Split) || 'both');
-      bus.emit('translation:loaded', { docId, links: t.links });
+    /** 아직 번역하지 않은 쪽 (흐리게 + '번역 대기/번역 중' 표시) */
+    let pending = new Set<number>();
+    const markPending = (page: { index: number; div: HTMLDivElement }) => {
+      page.div.querySelector('.ko-pending')?.remove();
+      if (!pending.has(page.index)) return;
+      const now = info?.live?.stage === 'translate' && info.live.currentPage === page.index;
+      const label = info?.status === 'translating' || info?.status === 'glossary' ? (now ? '이 쪽을 번역하는 중…' : '번역 대기 중') : '아직 번역하지 않은 쪽';
+      const d = document.createElement('div');
+      d.className = `ko-pending${now ? ' now' : ''}`;
+      d.innerHTML = `<span>${label}</span>`;
+      page.div.appendChild(d);
     };
+    koViewer.onPageCreated(markPending);
+    const refreshPendingMarks = () => koViewer.pages.forEach(markPending);
+
+    let loading: Promise<void> | null = null;
+    let again = false;
+    const loadTranslation = async (docId: string): Promise<void> => {
+      if (loading) {
+        again = true; // 불러오는 중에 또 요청이 오면 끝난 뒤 한 번 더
+        return loading;
+      }
+      loading = (async () => {
+        const t = await api.openTranslation(docId);
+        if (!t || ctx.currentDoc()?.id !== docId) return;
+        const first = loadedFor !== docId;
+        const top = viewer.container.scrollTop;
+        const left = viewer.container.scrollLeft;
+        pending = new Set(t.pendingPages);
+        await koViewer.load(t.data, !first);
+        koViewer.setScale(viewer.scale);
+        loadedFor = docId;
+        toggle.hidden = false;
+        if (first) setSplit((localStorage.getItem(`${SPLIT_KEY}.${docId}`) as Split) || 'both');
+        // 다시 불러와도 보던 곳 그대로
+        koViewer.container.scrollTop = top;
+        koViewer.container.scrollLeft = left;
+        bus.emit('translation:loaded', { docId, links: t.links });
+      })();
+      try {
+        await loading;
+      } finally {
+        loading = null;
+      }
+      if (again) {
+        again = false;
+        await loadTranslation(docId);
+      }
+    };
+    /** 쪽 번역이 끝나 번역본이 바뀌었을 때 */
+    let shownDone = -1;
     const unload = async () => {
       await koViewer.close();
       loadedFor = null;
@@ -245,8 +287,11 @@ export const translateModule: RendererModule = {
       if (act === 'close') return dlg.close();
       if (act === 'prepare' || act === 'resume') {
         if (act === 'resume' && info && info.glossary.length) {
+          await api.focusTranslation(doc.id, viewer.currentPage());
           await api.startTranslation(doc.id, info.glossary);
-          return void refresh();
+          await refresh();
+          dlg.close();
+          return void loadTranslation(doc.id);
         }
         const excludeRefs = body.querySelector<HTMLInputElement>('[name=excludeRefs]')?.checked ?? true;
         extracting = { page: 0, total: viewer.pdf!.numPages, startedAt: Date.now() };
@@ -275,8 +320,11 @@ export const translateModule: RendererModule = {
         renderDialog();
       } else if (act === 'start') {
         const g = parseGlossary(body.querySelector<HTMLTextAreaElement>('[name=glossary]')!.value);
+        await api.focusTranslation(doc.id, viewer.currentPage());
         await api.startTranslation(doc.id, g);
         await refresh();
+        dlg.close(); // 번역되는 쪽을 바로 볼 수 있게 창을 닫는다 (진행은 위쪽 버튼에)
+        await loadTranslation(doc.id);
       } else if (act === 'cancel') {
         await api.cancelTranslation(doc.id);
       } else if (act === 'delete') {
@@ -294,8 +342,24 @@ export const translateModule: RendererModule = {
       info = i;
       updateButton();
       if (dlg.open) renderDialog();
-      if (i.status === 'done' && was !== 'done') await loadTranslation(i.docId);
+      refreshPendingMarks();
+      // 쪽 하나가 끝날 때마다(또는 완료 시) 번역본을 다시 불러와 그 쪽을 바로 보여 준다
+      if ((i.donePages !== shownDone && i.donePages > 0) || (i.status === 'done' && was !== 'done')) {
+        shownDone = i.donePages;
+        await loadTranslation(i.docId);
+      }
     });
+
+    // 번역 중에는 지금 보고 있는 쪽을 알려 그 쪽부터 번역하게 한다
+    let focusTimer: ReturnType<typeof setTimeout> | null = null;
+    const reportFocus = () => {
+      const doc = ctx.currentDoc();
+      if (!doc || info?.status !== 'translating') return;
+      if (focusTimer) clearTimeout(focusTimer);
+      focusTimer = setTimeout(() => void api.focusTranslation(doc.id, viewer.currentPage()), 400);
+    };
+    viewer.container.addEventListener('scroll', reportFocus);
+    koViewer.container.addEventListener('scroll', reportFocus);
 
     btn.addEventListener('click', () => void open());
     window.addEventListener('app:command', (e) => {
@@ -305,11 +369,13 @@ export const translateModule: RendererModule = {
     bus.on('document:opened', async ({ doc }) => {
       if (loadedFor && loadedFor !== doc.id) await unload();
       await refresh();
-      if (info?.status === 'done') await loadTranslation(doc.id);
+      shownDone = info?.donePages ?? -1;
+      if (info && (info.status === 'done' || info.donePages > 0 || info.status === 'translating')) await loadTranslation(doc.id);
     });
     bus.on('document:closed', () => {
       info = null;
       loadedFor = null;
+      shownDone = -1;
       toggle.hidden = true;
       document.body.dataset.split = 'orig';
       updateButton();

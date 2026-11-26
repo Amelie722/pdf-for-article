@@ -299,3 +299,8 @@ body[data-split="ko"] #viewer { display: none; }
 #btn-translate { position: relative; overflow: hidden; }
 #btn-translate.busy::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: var(--pct, 0%); background: var(--accent); transition: width .4s; }
 #btn-translate.busy.indeterminate::after { width: 30%; animation: tr-slide 1.3s ease-in-out infinite; }
+
+/* ---- 번역 대기 쪽 ---- */
+.ko-pending { position: absolute; inset: 0; z-index: 3; background: rgba(240, 242, 246, .78); display: flex; align-items: flex-start; justify-content: center; pointer-events: none; }
+.ko-pending span { margin-top: 40px; background: #fff; border: 1px solid #d5dae2; border-radius: 16px; padding: 4px 14px; font-size: 13px; color: var(--muted); box-shadow: 0 2px 8px rgba(0,0,0,.08); }
+.ko-pending.now span { color: var(--accent); border-color: #a9c1f5; animation: blink 1.2s ease-in-out infinite; }
