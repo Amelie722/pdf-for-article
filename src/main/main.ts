@@ -1,5 +1,5 @@
 // 앱 시작점: 창 생성, 데이터베이스 열기, 기능 모듈 등록, "PDF로 열기" 처리.
-import { app, BrowserWindow, ipcMain, Menu, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, session, shell } from 'electron';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Channels } from '../shared/types';
@@ -111,7 +111,23 @@ function buildMenu(): void {
   );
 }
 
+// 예상 못 한 오류는 기록만 하고 앱은 계속 동작
+process.on('unhandledRejection', (err) => console.error('[main] 처리되지 않은 오류', err));
+process.on('uncaughtException', (err) => console.error('[main] 처리되지 않은 예외', err));
+
+/** 카메라·마이크·위치 등 권한 요청은 모두 거절, 웹뷰는 붙이지 못하게 */
+function lockDown(): void {
+  // 모아보기 '복사'에 쓰는 클립보드 쓰기만 허용
+  const allowed = new Set(['clipboard-sanitized-write']);
+  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(allowed.has(perm)));
+  session.defaultSession.setPermissionCheckHandler((_wc, perm) => allowed.has(perm));
+  app.on('web-contents-created', (_e, wc) => {
+    wc.on('will-attach-webview', (ev) => ev.preventDefault());
+  });
+}
+
 async function start(): Promise<void> {
+  lockDown();
   db = await Db.open(join(app.getPath('userData'), 'library.sqlite'));
 
   const ctx: ModuleContext = {
@@ -121,7 +137,7 @@ async function start(): Promise<void> {
   };
   for (const m of modules) await m.setup(ctx);
 
-  ipcMain.handle(Channels.initialPath, () => {
+  ipcMain.handle(Channels.getInitialPath, () => {
     const p = pendingPath;
     pendingPath = null;
     return p;
@@ -140,9 +156,14 @@ async function start(): Promise<void> {
       sandbox: false,
     },
   });
+  // 새 창은 열지 않고, 웹 주소(http/https)만 기본 브라우저로 연다
   win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
     return { action: 'deny' };
+  });
+  // 앱 화면이 다른 주소로 바뀌지 않게 (끌어다 놓은 링크 등)
+  win.webContents.on('will-navigate', (e, url) => {
+    if (!url.startsWith('file://')) e.preventDefault();
   });
   win.on('closed', () => (win = null));
   await win.loadFile(join(__dirname, '../renderer/index.html'));

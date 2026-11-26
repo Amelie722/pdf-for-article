@@ -7,7 +7,76 @@ import type { GlossaryEntry, LiveProgress, OpenedTranslation, SentenceLink, TPag
 import { Channels } from '../../shared/types';
 import { CompleteError, extractJson, makeCompleter, type Completer } from '../claude-complete';
 import { loadApiKey, readSettings } from '../settings-store';
+import { Worker } from 'node:worker_threads';
 import { renderTranslation } from '../translate-render';
+
+/**
+ * 번역본 PDF 만들기용 작업 스레드. 논문마다 하나를 두고 번역하는 동안 계속 쓴다
+ * (원본 PDF·쪽 정보는 처음 한 번만 넘기고, 이후엔 번역문만 넘긴다). 1분 쉬면 닫는다.
+ */
+class RenderWorkers {
+  private workers = new Map<string, { w: Worker; idle: NodeJS.Timeout | null; key: string }>();
+  private seq = 0;
+
+  render(docId: string, key: string, original: () => Promise<Uint8Array>, pages: TPage[], translated: Record<string, string>): Promise<{ bytes: Uint8Array; links: SentenceLink[] }> {
+    const script = join(__dirname, 'render-worker.js');
+    if (!existsSync(script)) return original().then((o) => renderTranslation(o, pages, translated));
+    return this.get(docId, key, script, original, pages).then(
+      (w) =>
+        new Promise((resolve, reject) => {
+          const id = ++this.seq;
+          const onMsg = (m: { id: number; ok: boolean; bytes?: Uint8Array; links?: SentenceLink[]; error?: string }) => {
+            if (m.id !== id) return;
+            w.off('message', onMsg);
+            w.off('error', onErr);
+            this.touch(docId);
+            if (m.ok) resolve({ bytes: m.bytes!, links: m.links! });
+            else reject(new Error(m.error));
+          };
+          const onErr = (err: Error) => {
+            w.off('message', onMsg);
+            this.close(docId);
+            reject(err);
+          };
+          w.on('message', onMsg);
+          w.once('error', onErr);
+          w.postMessage({ type: 'render', id, translated });
+        }),
+    );
+  }
+
+  private async get(docId: string, key: string, script: string, original: () => Promise<Uint8Array>, pages: TPage[]): Promise<Worker> {
+    const cur = this.workers.get(docId);
+    if (cur && cur.key === key) {
+      if (cur.idle) clearTimeout(cur.idle);
+      cur.idle = null;
+      return cur.w;
+    }
+    if (cur) this.close(docId);
+    const w = new Worker(script);
+    w.unref();
+    const bytes = await original();
+    w.postMessage({ type: 'init', original: bytes, pages }, [bytes.buffer as ArrayBuffer]);
+    this.workers.set(docId, { w, idle: null, key });
+    return w;
+  }
+
+  private touch(docId: string): void {
+    const cur = this.workers.get(docId);
+    if (!cur) return;
+    if (cur.idle) clearTimeout(cur.idle);
+    cur.idle = setTimeout(() => this.close(docId), 60_000);
+  }
+
+  close(docId: string): void {
+    const cur = this.workers.get(docId);
+    if (!cur) return;
+    if (cur.idle) clearTimeout(cur.idle);
+    this.workers.delete(docId);
+    void cur.w.terminate();
+  }
+}
+const renderWorkers = new RenderWorkers();
 import { fromApiUsage, recordUsage } from '../usage-store';
 import { getDocument } from './documents';
 import type { MainModule } from './types';
@@ -79,6 +148,7 @@ export const translateModule: MainModule = {
 
     const row = (docId: string) => db.get<Row>('SELECT * FROM translations WHERE doc_id = ?', [docId]);
     const setRow = (docId: string, patch: Partial<Omit<Row, 'doc_id'>>) => {
+      if (patch.pages !== undefined) totalCache.delete(docId);
       const cur = row(docId);
       const next = { status: 'none', options: '{}', pages: '[]', glossary: '[]', out_path: '', links: '[]', error: '', ...cur, ...patch };
       db.run(
@@ -89,8 +159,17 @@ export const translateModule: MainModule = {
       );
     };
 
+    /** 번역할 쪽 수 (쪽 정보는 커서 진행 알림마다 다시 읽지 않도록 기억) */
+    const totalCache = new Map<string, number>();
+    const totalPagesOf = (docId: string): number => {
+      if (!totalCache.has(docId)) {
+        const raw = db.get<{ pages: string }>('SELECT pages FROM translations WHERE doc_id = ?', [docId])?.pages ?? '[]';
+        totalCache.set(docId, translatable(JSON.parse(raw) as TPage[]).length);
+      }
+      return totalCache.get(docId)!;
+    };
     const info = (docId: string): TranslationInfo => {
-      const r = row(docId);
+      const r = db.get<Omit<Row, 'pages' | 'links'>>('SELECT doc_id, status, options, glossary, out_path, error FROM translations WHERE doc_id = ?', [docId]);
       const usage = db.get<TranslationInfo['usage']>(
         `SELECT COUNT(*) AS count, COALESCE(SUM(input),0) AS input, COALESCE(SUM(output),0) AS output, COALESCE(SUM(cache_read),0) AS cacheRead,
            COALESCE(SUM(cache_write),0) AS cacheWrite, COALESCE(SUM(cost_usd),0) AS costUsd FROM usage WHERE doc_id = ? AND kind IN ('glossary','translate')`,
@@ -99,14 +178,13 @@ export const translateModule: MainModule = {
       if (!r) return { docId, status: 'none', field: '', fieldTermCount: 0, totalPages: 0, donePages: 0, outPath: '', glossary: [], usage };
       const opts = JSON.parse(r.options || '{}') as TranslateOptions & { generated?: GlossaryEntry[] };
       const field = opts.field ?? '';
-      const pages = JSON.parse(r.pages) as TPage[];
       const done = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM translation_pages WHERE doc_id = ?', [docId])!.n;
       return {
         docId,
         status: r.status,
         field,
         fieldTermCount: field ? (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM field_glossary WHERE field = ?', [field])?.n ?? 0) : 0,
-        totalPages: translatable(pages).length,
+        totalPages: totalPagesOf(docId),
         donePages: done,
         outPath: r.out_path,
         glossary: JSON.parse(r.glossary),
@@ -317,14 +395,23 @@ export const translateModule: MainModule = {
     };
 
     /** 저장된 번역 결과로 번역본 PDF를 만든다 (Claude 호출 없음) */
-    const render = async (docId: string): Promise<{ outPath: string; links: SentenceLink[]; bytes: Uint8Array }> => {
+    /** 같은 논문의 번역본 만들기가 겹치지 않게 차례로 */
+    const renderChain = new Map<string, Promise<unknown>>();
+    const render = (docId: string): Promise<{ outPath: string; links: SentenceLink[]; bytes: Uint8Array }> => {
+      const prev = renderChain.get(docId) ?? Promise.resolve();
+      const next = prev.catch(() => undefined).then(() => renderNow(docId));
+      renderChain.set(docId, next);
+      return next;
+    };
+    const renderNow = async (docId: string): Promise<{ outPath: string; links: SentenceLink[]; bytes: Uint8Array }> => {
       const r = row(docId)!;
       const doc = getDocument(db, docId);
       const pages = JSON.parse(r.pages) as TPage[];
       const translated: Record<string, string> = {};
       for (const pr of db.all<{ result: string }>('SELECT result FROM translation_pages WHERE doc_id = ?', [docId])) Object.assign(translated, JSON.parse(pr.result));
-      const original = await readFile(doc.path);
-      const { bytes, links } = await renderTranslation(original, pages, translated);
+      // 같은 원본·쪽 정보면 같은 작업 스레드를 다시 쓴다
+      const key = `${doc.path}|${pages.length}|${r.pages.length}`;
+      const { bytes, links } = await renderWorkers.render(docId, key, async () => new Uint8Array(await readFile(doc.path)), pages, translated);
       const outPath = join(dirname(doc.path), `${basename(doc.path, extname(doc.path))}(KO).pdf`);
       await writeFile(outPath, bytes);
       const o = JSON.parse(row(docId)!.options || '{}');

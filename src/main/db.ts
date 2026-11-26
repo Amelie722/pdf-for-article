@@ -2,6 +2,7 @@
 // 스키마 변경은 MIGRATIONS 배열 끝에 추가한다. 이미 적용된 항목은 수정하지 않는다.
 import initSqlJs, { Database, SqlValue } from 'sql.js';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 const MIGRATIONS: string[] = [
@@ -188,7 +189,41 @@ export class Db {
 
   private scheduleSave(): void {
     if (this.saveTimer) clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(() => this.saveNow(), 300);
+    this.saveTimer = setTimeout(() => void this.saveAsync(), 300);
+  }
+
+  private saving: Promise<void> | null = null;
+  private dirtyWhileSaving = false;
+  private saveVersion = 0;
+
+  /** 평소 저장: 파일 쓰기를 기다리지 않아 앱이 멈추지 않는다 (임시 파일에 쓰고 바꿔치기) */
+  private async saveAsync(): Promise<void> {
+    this.saveTimer = null;
+    if (this.saving) {
+      this.dirtyWhileSaving = true;
+      return;
+    }
+    const data = Buffer.from(this.db.export());
+    const tmp = this.file + '.async.tmp';
+    const version = ++this.saveVersion;
+    this.saving = (async () => {
+      await mkdir(dirname(this.file), { recursive: true });
+      await writeFile(tmp, data);
+      // 그사이 종료 저장(saveNow)이 더 새 내용을 썼으면 덮어쓰지 않는다
+      if (version !== this.saveVersion) return;
+      await rename(tmp, this.file);
+    })();
+    try {
+      await this.saving;
+    } catch (err) {
+      console.error('[db] 저장 실패', err);
+    } finally {
+      this.saving = null;
+    }
+    if (this.dirtyWhileSaving) {
+      this.dirtyWhileSaving = false;
+      this.scheduleSave();
+    }
   }
 
   /** 임시 파일에 쓰고 바꿔치기해서, 저장 중 꺼져도 기존 파일이 깨지지 않게 한다. */
@@ -197,6 +232,7 @@ export class Db {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
     }
+    this.saveVersion++;
     mkdirSync(dirname(this.file), { recursive: true });
     const tmp = this.file + '.tmp';
     writeFileSync(tmp, Buffer.from(this.db.export()));

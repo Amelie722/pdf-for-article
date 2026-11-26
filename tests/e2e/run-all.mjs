@@ -1,0 +1,60 @@
+// 실제 앱 자동 조작 시험 전체 실행: npm run test:e2e
+// - 임시 폴더에 시험용 PDF를 만들고, 앱은 그 폴더의 데이터만 쓴다 (내 라이브러리는 건드리지 않음)
+// - 번역은 가짜 번역(PAPER_READER_FAKE_TRANSLATE=1)으로 시험해 Claude 사용량이 들지 않는다
+// - 실제 Claude 호출까지 시험하려면: E2E_CLAUDE=1 npm run test:e2e (구독 사용량 조금)
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = dirname(fileURLToPath(import.meta.url));
+const project = join(here, '..', '..');
+const work = mkdtempSync(join(tmpdir(), 'paper-reader-e2e-'));
+const env = { ...process.env, SKIP_FOLLOWUP: '1' };
+
+const run = (name, script, args, extraEnv = {}) => {
+  console.log(`\n=== ${name} ===`);
+  const r = spawnSync(process.execPath, [join(here, script), ...args], { stdio: 'inherit', env: { ...env, ...extraEnv } });
+  return { name, ok: r.status === 0 };
+};
+
+console.log('빌드…');
+execFileSync(process.execPath, [join(project, 'build/build.mjs')], { stdio: 'ignore' });
+// 시험용 PDF는 따로 만들어 두고 각 시험이 사본을 쓴다 (1번 시험이 파일 이름을 바꾸고 옮기기 때문)
+const fixtures = join(work, 'fixtures');
+execFileSync(process.execPath, [join(here, 'make-pdfs.js'), fixtures], { stdio: 'inherit' });
+mkdirSync(join(work, 'main', 'docs'), { recursive: true });
+for (const f of ['nature14539.pdf', '다운로드_123.pdf', 'receipt.pdf']) copyFileSync(join(fixtures, f), join(work, 'main', 'docs', f));
+
+const results = [];
+// 1) 전체 기능 (논문 감지·서지·라이브러리·컬렉션·카드·등재·설정·질문 화면)
+results.push(run('전체 기능', 'run.js', [project, join(work, 'main')]));
+
+// 2) 번역 (가짜 번역): 시험용 영문 논문 사본으로
+mkdirSync(join(work, 'tr'), { recursive: true });
+const trPdf = join(work, 'tr', 'paper.pdf');
+copyFileSync(join(fixtures, 'nature14539.pdf'), trPdf);
+results.push(run('번역·나란히 보기·연결 주석', 'tr-run.js', [project, join(work, 'tr', 'work'), trPdf], { PAPER_READER_FAKE_TRANSLATE: '1' }));
+const trData = join(work, 'tr', 'work', 'data');
+
+// 3) 번역본 위에서: 폭 맞춤, 글자 선택, 하이라이트 없는 메모
+results.push(run('폭 맞춤 (선택한 쪽)', 'fit-test.js', [project, trData, trPdf], { PAPER_READER_FAKE_TRANSLATE: '1' }));
+results.push(run('번역본 글자 선택 (줄 단위)', 'select-test.js', [project, trData, trPdf], { PAPER_READER_FAKE_TRANSLATE: '1' }));
+results.push(run('메모만·붙임 메모', 'memo-test.js', [project, trData, trPdf], { PAPER_READER_FAKE_TRANSLATE: '1' }));
+
+// 4) 확대·실행 취소
+mkdirSync(join(work, 'zu'), { recursive: true });
+const zuPdf = join(work, 'zu', 'paper.pdf');
+copyFileSync(join(fixtures, 'nature14539.pdf'), zuPdf);
+results.push(run('휠 확대·실행 취소', 'zoom-undo.js', [project, join(work, 'zu'), zuPdf]));
+
+// 5) 중요 표시 (1번 시험의 라이브러리 사용)
+results.push(run('중요 표시 ★', 'star-test.js', [project, join(work, 'main', 'data')]));
+
+console.log('\n=== 요약 ===');
+for (const r of results) console.log(`${r.ok ? '통과' : '실패'}  ${r.name}`);
+const failed = results.filter((r) => !r.ok).length;
+if (!failed) rmSync(work, { recursive: true, force: true });
+else console.log(`시험 파일은 남겨 두었습니다: ${work}`);
+process.exit(failed ? 1 : 0);

@@ -64,7 +64,7 @@ export const documentsModule: MainModule = {
       return res.canceled ? null : res.filePaths[0] ?? null;
     });
     ctx.handle(Channels.openPath, (_e, path: string) => openDocument(ctx.db, path));
-    ctx.handle(Channels.recent, (_e, limit: number) =>
+    ctx.handle(Channels.recentDocuments, (_e, limit: number) =>
       ctx.db
         .all<DocRow>('SELECT * FROM documents ORDER BY last_opened_at DESC LIMIT ?', [limit])
         .map(toRecord),

@@ -46,6 +46,11 @@ const toMeta = (r: PaperRow): PaperMeta => ({
   indexMode: r.index_mode === 'manual' ? 'manual' : 'auto',
 });
 
+/** 모든 서지를 한 번에 (라이브러리 목록용) */
+export function listPapers(db: Db): Map<string, PaperMeta> {
+  return new Map(db.all<PaperRow>('SELECT * FROM papers').map((r) => [r.doc_id, toMeta(r)]));
+}
+
 export function getPaper(db: Db, docId: string): PaperMeta | null {
   const row = db.get<PaperRow>('SELECT * FROM papers WHERE doc_id = ?', [docId]);
   return row ? toMeta(row) : null;

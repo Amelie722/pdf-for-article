@@ -23,6 +23,16 @@ await build({
   external: ['electron'],
 });
 
+// 번역본 만들기 작업 스레드 (pdf-lib·fontkit만 포함)
+await build({
+  ...common,
+  entryPoints: [join(root, 'src/main/render-worker.ts')],
+  outfile: join(dist, 'main/render-worker.js'),
+  platform: 'node',
+  format: 'cjs',
+  external: ['electron'],
+});
+
 await build({
   ...common,
   entryPoints: [join(root, 'src/main/preload.ts')],

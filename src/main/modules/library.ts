@@ -3,7 +3,7 @@ import { shell } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { Channels, Collection, LibraryItem } from '../../shared/types';
 import { DocRow, getDocument, toRecord } from './documents';
-import { getPaper } from './paper';
+import { listPapers } from './paper';
 import type { MainModule } from './types';
 
 interface CollRow {
@@ -37,6 +37,7 @@ export const libraryModule: MainModule = {
         if (!anns.has(a.doc_id)) anns.set(a.doc_id, []);
         anns.get(a.doc_id)!.push(a);
       }
+      const papers = listPapers(db);
       return db.all<DocRow>('SELECT * FROM documents ORDER BY added_at DESC').map((r) => {
         const list = anns.get(r.id) ?? [];
         const notes = list.filter((a) => a.note);
@@ -45,7 +46,7 @@ export const libraryModule: MainModule = {
           .map((a) => ({ text: a.text, note: a.note, color: a.color, page: a.page }));
         return {
           doc: toRecord(r),
-          paper: getPaper(db, r.id),
+          paper: papers.get(r.id) ?? null,
           collectionIds: memberships.get(r.id) ?? [],
           annotationCount: list.length,
           noteCount: notes.length,

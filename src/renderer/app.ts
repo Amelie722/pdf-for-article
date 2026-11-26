@@ -13,6 +13,7 @@ declare global {
 }
 
 const api = window.api;
+window.addEventListener('unhandledrejection', (e) => console.error('[renderer] 처리되지 않은 오류', e.reason));
 const bus = new Bus();
 const viewer = new PdfViewer(document.getElementById('viewer')!);
 const koViewer = new PdfViewer(document.getElementById('viewer-ko')!);

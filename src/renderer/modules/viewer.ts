@@ -64,11 +64,13 @@ export class PdfViewer {
       cMapPacked: true,
       standardFontDataUrl: './standard_fonts/',
     }).promise;
-    const sizes: Array<[number, number]> = [];
-    for (let i = 1; i <= pdf.numPages; i++) {
-      const vp = (await pdf.getPage(i)).getViewport({ scale: 1 });
-      sizes.push([vp.width, vp.height]);
-    }
+    // 쪽 크기를 한꺼번에 읽는다 (쪽이 많은 문서도 빨리 열리게)
+    const sizes = await Promise.all(
+      Array.from({ length: pdf.numPages }, async (_, k): Promise<[number, number]> => {
+        const vp = (await pdf.getPage(k + 1)).getViewport({ scale: 1 });
+        return [vp.width, vp.height];
+      }),
+    );
     const keepTop = this.container.scrollTop;
     await this.close();
     this.pdf = pdf;

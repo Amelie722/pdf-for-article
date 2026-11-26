@@ -323,9 +323,9 @@ export interface Api {
 export const Channels = {
   openFileDialog: 'documents:open-dialog',
   openPath: 'documents:open-path',
-  initialPath: 'documents:initial-path',
+  getInitialPath: 'documents:initial-path',
   openPathEvent: 'documents:open-path-event',
-  recent: 'documents:recent',
+  recentDocuments: 'documents:recent',
   listAnnotations: 'annotations:list',
   listAllAnnotations: 'annotations:list-all',
   addAnnotation: 'annotations:add',
