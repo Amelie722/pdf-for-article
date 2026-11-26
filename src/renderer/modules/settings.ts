@@ -1,5 +1,6 @@
 // 설정 창: Claude API 키, 모델, 논문 폴더.
-import { AppSettings, CLAUDE_MODELS, CliLoginState } from '../../shared/types';
+import { fmtTokens, fmtUsd } from '../../shared/pricing';
+import { AppSettings, CLAUDE_MODELS, CliLoginState, UsageTotal } from '../../shared/types';
 import { escapeHtml } from '../ui';
 import type { RendererContext, RendererModule } from './types';
 
@@ -63,6 +64,23 @@ export const settingsModule: RendererModule = {
       loginBtn.click();
     });
 
+    const usageBox = dlg.querySelector<HTMLElement>('.usage-box')!;
+    const KIND = { ask: '질문', glossary: '용어집', translate: '번역' } as const;
+    const renderUsage = async (s: AppSettings) => {
+      const u = await api.usageSummary();
+      const tok = (t: UsageTotal) => fmtTokens(t.input + t.output + t.cacheRead + t.cacheWrite);
+      const row = (label: string, t: UsageTotal) =>
+        `<tr><td>${escapeHtml(label)}</td><td>${t.count}</td><td>${tok(t)}</td><td>${fmtUsd(t.costUsd)}</td></tr>`;
+      const head = '<tr><th></th><th>횟수</th><th>토큰</th><th>비용(API 기준)</th></tr>';
+      usageBox.innerHTML = `
+        <p class="hint">${s.claudeProvider === 'cli'
+          ? '구독(Claude Code) 사용분은 실제 청구액이 아니라 "API로 했다면" 참고값입니다. 구독의 남은 한도는 <a href="https://claude.ai/settings/usage" target="_blank">claude.ai 설정 › 사용량</a>에서 확인하세요.'
+          : 'API 정가로 계산한 추정치입니다. 실제 청구는 Anthropic 콘솔에서 확인하세요.'}</p>
+        <table class="usage-table">${head}${row('오늘', u.today)}${row('이번 주', u.week)}${row('이번 달', u.month)}</table>
+        ${u.byKind.length ? `<table class="usage-table">${head.replace('<th></th>', '<th>종류</th>')}${u.byKind.map((k) => row(KIND[k.kind] ?? k.kind, k)).join('')}</table>` : ''}
+        ${u.byDoc.length ? `<details><summary>논문별 (많이 쓴 순)</summary><table class="usage-table">${head.replace('<th></th>', '<th>논문</th>')}${u.byDoc.map((d) => row(d.title, d)).join('')}</table></details>` : ''}`;
+    };
+
     const show = (s: AppSettings) => {
       radios.forEach((r) => (r.checked = r.value === s.claudeProvider));
       apiBox.style.opacity = s.claudeProvider === 'api' ? '1' : '.5';
@@ -81,6 +99,7 @@ export const settingsModule: RendererModule = {
       keyInput.value = '';
       const s = await api.getSettings();
       show(s);
+      void renderUsage(s);
       if (!dlg.open) dlg.showModal();
       dlg.querySelectorAll<HTMLElement>('.cli-login-row').forEach((r) => (r.hidden = !s.cliPath));
       if (s.cliPath) {

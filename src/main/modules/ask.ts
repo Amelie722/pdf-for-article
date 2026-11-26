@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { LOGIN_ERROR, checkCliLogin } from '../claude-cli';
 import { ClaudeSessions } from '../claude-session';
 import { loadApiKey, readSettings } from '../settings-store';
+import { fromApiUsage, messageUsage, recordUsage } from '../usage-store';
 import type { MainModule } from './types';
 
 const INSTRUCTIONS = `당신은 대학원생이 학술 논문을 읽도록 돕는 연구 조교입니다.
@@ -54,7 +55,10 @@ const toMessage = (r: ChatRow): ChatMessage => ({
 });
 
 function history(db: Db, docId: string): ChatMessage[] {
-  return db.all<ChatRow>('SELECT * FROM chat_messages WHERE doc_id = ? ORDER BY created_at, rowid', [docId]).map(toMessage);
+  return db
+    .all<ChatRow>('SELECT * FROM chat_messages WHERE doc_id = ? ORDER BY created_at, rowid', [docId])
+    .map(toMessage)
+    .map((m) => (m.role === 'assistant' ? { ...m, usage: messageUsage(db, m.id) } : m));
 }
 
 function addMessage(db: Db, docId: string, role: ChatMessage['role'], content: string): ChatMessage {
@@ -160,7 +164,12 @@ export const askModule: MainModule = {
         else db.run('DELETE FROM chat_messages WHERE id = ?', [userMsg.id]);
         send({ requestId: req.requestId, type: 'error', ...r.error });
       } else {
-        send({ requestId: req.requestId, type: 'done', message: addMessage(db, req.docId, 'assistant', r.text) });
+        const msg = addMessage(db, req.docId, 'assistant', r.text);
+        if (r.usage) {
+          msg.usage = fromApiUsage(model, r.usage);
+          recordUsage(db, { docId: req.docId, messageId: msg.id, kind: 'ask', model, provider: 'cli', usage: msg.usage });
+        }
+        send({ requestId: req.requestId, type: 'done', message: msg });
       }
     };
 
@@ -213,8 +222,10 @@ export const askModule: MainModule = {
         const final = await stream.finalMessage();
         if (final.stop_reason === 'refusal') text += '\n\n(Claude가 이 질문에는 답하지 않았습니다.)';
         else if (final.stop_reason === 'max_tokens') text += '\n\n(답변이 길어 중간에 끊겼습니다.)';
-        console.log('[ask] usage', final.usage);
-        send({ requestId: req.requestId, type: 'done', message: addMessage(db, req.docId, 'assistant', text) });
+        const msg = addMessage(db, req.docId, 'assistant', text);
+        msg.usage = fromApiUsage(claudeModel, final.usage);
+        recordUsage(db, { docId: req.docId, messageId: msg.id, kind: 'ask', model: claudeModel, provider: 'api', usage: msg.usage });
+        send({ requestId: req.requestId, type: 'done', message: msg });
       } catch (err) {
         if (err instanceof Anthropic.APIUserAbortError) {
           const msg = addMessage(db, req.docId, 'assistant', `${text}\n\n(답변을 중단했습니다.)`.trim());

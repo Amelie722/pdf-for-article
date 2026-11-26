@@ -18,12 +18,14 @@ export interface TurnResult {
   aborted?: boolean;
   /** 이어 가기에 실패해 새 세션으로 시작했는지 */
   restarted?: boolean;
+  /** 이번 답변의 토큰 사용량 (Claude Code result.usage 그대로) */
+  usage?: unknown;
 }
 
 interface Turn {
   text: string;
   onDelta(t: string): void;
-  resolve(r: { text: string; error?: string; aborted?: boolean }): void;
+  resolve(r: { text: string; error?: string; aborted?: boolean; usage?: unknown }): void;
   timer: NodeJS.Timeout;
 }
 
@@ -76,9 +78,9 @@ export class ClaudeSessions {
       const r2 = await this.send(this.live, opts.firstPrompt(), opts.onDelta);
       const sid2 = this.live?.sessionId ?? '';
       if (r2.aborted) return { text: r2.text, sessionId: sid2, aborted: true, restarted: true };
-      return { text: r2.text, sessionId: sid2, error: r2.error ? cliErrorInfo(r2.error) : undefined, restarted: true };
+      return { text: r2.text, sessionId: sid2, error: r2.error ? cliErrorInfo(r2.error) : undefined, restarted: true, usage: r2.usage };
     }
-    return { text: r.text, sessionId: sid, error: r.error ? cliErrorInfo(r.error) : undefined };
+    return { text: r.text, sessionId: sid, error: r.error ? cliErrorInfo(r.error) : undefined, usage: r.usage };
   }
 
   /** 답변 중단: 프로세스를 닫는다 (세션 기록은 남아 다음에 이어 간다) */
@@ -187,7 +189,7 @@ export class ClaudeSessions {
         t.text = ev.result;
         t.onDelta(ev.result);
       }
-      t.resolve({ text: t.text });
+      t.resolve({ text: t.text, usage: ev.usage });
       // 한동안 질문이 없으면 프로세스를 닫는다 (세션은 남아 있어 이어 갈 수 있다)
       l.idle = setTimeout(() => this.live === l && this.close(), IDLE_CLOSE_MS);
     }
@@ -202,7 +204,7 @@ export class ClaudeSessions {
     }, SILENT_TIMEOUT_MS);
   }
 
-  private send(l: Live, content: string, onDelta: (t: string) => void): Promise<{ text: string; error?: string; aborted?: boolean }> {
+  private send(l: Live, content: string, onDelta: (t: string) => void): Promise<{ text: string; error?: string; aborted?: boolean; usage?: unknown }> {
     if (l.idle) clearTimeout(l.idle);
     l.stderr = '';
     return new Promise((resolve) => {

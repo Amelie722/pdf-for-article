@@ -250,3 +250,13 @@ dialog menu { display: flex; justify-content: flex-end; gap: 6px; padding: 0; ma
 .cite-miss { color: #8a1c13; font-size: 12px; }
 .cite-actions { display: flex; gap: 6px; justify-content: flex-end; }
 .cite-actions button { font-size: 12px; padding: 3px 10px; }
+
+/* ---- 사용량 ---- */
+.usage-line { margin-top: 6px; font-size: 11px; color: var(--muted); border-top: 1px dotted var(--line); padding-top: 4px; }
+.ask-usage { flex: none; font-size: 11px; color: var(--muted); background: #f6f7f9; border-radius: 6px; padding: 4px 8px; margin-bottom: 6px; }
+.ask-usage[hidden] { display: none; }
+.usage-table { width: 100%; border-collapse: collapse; font-size: 12px; margin: 4px 0 8px; }
+.usage-table th, .usage-table td { padding: 3px 6px; border-bottom: 1px solid var(--line); text-align: right; white-space: nowrap; }
+.usage-table th:first-child, .usage-table td:first-child { text-align: left; white-space: normal; }
+.usage-box details summary { cursor: pointer; font-size: 12px; }
+#settings-dialog form { max-height: 86vh; overflow: auto; }

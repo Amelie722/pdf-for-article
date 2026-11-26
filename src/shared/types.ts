@@ -135,6 +135,33 @@ export interface ChatMessage {
   role: 'user' | 'assistant';
   content: string;
   createdAt: string;
+  /** 답변에 쓴 토큰 (기록이 있을 때만) */
+  usage?: TokenUsage;
+}
+
+// ---- 사용량 ----
+
+export interface TokenUsage {
+  input: number;
+  output: number;
+  cacheRead: number;
+  cacheWrite: number;
+  /** API 정가로 환산한 비용 (구독이면 참고값) */
+  costUsd: number;
+}
+
+export type UsageKind = 'ask' | 'glossary' | 'translate';
+
+export interface UsageTotal extends TokenUsage {
+  count: number;
+}
+
+export interface UsageSummary {
+  today: UsageTotal;
+  week: UsageTotal;
+  month: UsageTotal;
+  byDoc: Array<UsageTotal & { docId: string; title: string }>;
+  byKind: Array<UsageTotal & { kind: UsageKind }>;
 }
 
 export interface AskRequest {
@@ -225,6 +252,10 @@ export interface Api {
 
   // Claude 질문
   chatHistory(docId: string): Promise<ChatMessage[]>;
+  /** 이 논문의 누적 사용량 */
+  docUsage(docId: string): Promise<UsageTotal>;
+  /** 기간·논문·종류별 사용량 */
+  usageSummary(): Promise<UsageSummary>;
   clearChat(docId: string): Promise<void>;
   /** 답변은 onAskEvent로 조금씩 온다 */
   ask(req: AskRequest): Promise<void>;
@@ -269,6 +300,8 @@ export const Channels = {
   setApiKey: 'settings:set-api-key',
   clearApiKey: 'settings:clear-api-key',
   chatHistory: 'ask:history',
+  docUsage: 'usage:doc',
+  usageSummary: 'usage:summary',
   clearChat: 'ask:clear',
   ask: 'ask:send',
   cancelAsk: 'ask:cancel',

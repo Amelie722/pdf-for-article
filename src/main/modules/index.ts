@@ -5,6 +5,7 @@ import { documentsModule } from './documents';
 import { libraryModule } from './library';
 import { paperModule } from './paper';
 import { settingsModule } from './settings';
+import { usageModule } from './usage';
 import type { MainModule } from './types';
 
-export const modules: MainModule[] = [documentsModule, annotationsModule, paperModule, libraryModule, settingsModule, askModule];
+export const modules: MainModule[] = [documentsModule, annotationsModule, paperModule, libraryModule, settingsModule, askModule, usageModule];

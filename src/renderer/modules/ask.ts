@@ -1,5 +1,6 @@
 // Claude 질문 패널: 지금 읽는 논문에 대해 묻고 답을 받는다. 선택한 문장을 인용해 물을 수도 있다.
-import { AppSettings, AskEvent, CLAUDE_MODELS, ChatMessage } from '../../shared/types';
+import { fmtTokens, fmtUsd } from '../../shared/pricing';
+import { AppSettings, AskEvent, CLAUDE_MODELS, ChatMessage, TokenUsage } from '../../shared/types';
 import { Citation, parseAnswer, renderAnswer } from '../citations';
 import { fullText } from '../pdftext';
 import { el, escapeHtml, showSidebarTab } from '../ui';
@@ -39,12 +40,26 @@ export const askModule: RendererModule = {
 
     /** 답변 말풍선별 근거 목록 (칩을 누르면 찾아 쓴다) */
     const cites = new WeakMap<HTMLElement, Citation[]>();
-    const bubble = (m: { role: string; content: string }) => {
+    const usageEl = document.getElementById('ask-usage')!;
+    const costLabel = (usd: number) => (settings?.claudeProvider === 'cli' ? `API였다면 약 ${fmtUsd(usd)}` : `약 ${fmtUsd(usd)}`);
+    const usageLine = (u: TokenUsage) =>
+      `입력 ${fmtTokens(u.input)} · 출력 ${fmtTokens(u.output)} · 캐시 ${fmtTokens(u.cacheRead + u.cacheWrite)} 토큰 · ${costLabel(u.costUsd)}`;
+    const refreshDocUsage = async () => {
+      const doc = ctx.currentDoc();
+      if (!doc) return void (usageEl.hidden = true);
+      const t = await api.docUsage(doc.id);
+      usageEl.hidden = !t.count;
+      usageEl.textContent = `이 논문 누적: 질문 ${t.count}회 · 토큰 ${fmtTokens(t.input + t.output + t.cacheRead + t.cacheWrite)} · ${costLabel(t.costUsd)}`;
+      usageEl.title = `입력 ${fmtTokens(t.input)} · 출력 ${fmtTokens(t.output)} · 캐시 읽기 ${fmtTokens(t.cacheRead)} · 캐시 쓰기 ${fmtTokens(t.cacheWrite)}${
+        settings?.claudeProvider === 'cli' ? '\n구독 사용 중이라 실제 청구액이 아닌 참고값입니다.' : ''}`;
+    };
+    const bubble = (m: { role: string; content: string; usage?: TokenUsage }) => {
       const b = el('div', { class: `msg ${m.role}` });
       if (m.role === 'assistant') {
         b.innerHTML = renderAnswer(m.content);
         const c = parseAnswer(m.content).citations;
         if (c) cites.set(b, c);
+        if (m.usage) b.appendChild(el('div', { class: 'usage-line' }, usageLine(m.usage)));
       }
       else b.textContent = m.content;
       return b;
@@ -77,6 +92,7 @@ export const askModule: RendererModule = {
       const doc = ctx.currentDoc();
       messages = doc ? await api.chatHistory(doc.id) : [];
       render();
+      void refreshDocUsage();
     };
 
     const setRunning = (on: boolean) => {

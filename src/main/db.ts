@@ -72,6 +72,23 @@ const MIGRATIONS: string[] = [
      session_id TEXT NOT NULL,
      updated_at TEXT NOT NULL
    );`,
+  // v4: 토큰 사용량 기록
+  `CREATE TABLE usage (
+     id TEXT PRIMARY KEY,
+     at TEXT NOT NULL,
+     doc_id TEXT,
+     message_id TEXT,
+     kind TEXT NOT NULL,
+     model TEXT NOT NULL,
+     provider TEXT NOT NULL,
+     input INTEGER NOT NULL,
+     output INTEGER NOT NULL,
+     cache_read INTEGER NOT NULL,
+     cache_write INTEGER NOT NULL,
+     cost_usd REAL NOT NULL
+   );
+   CREATE INDEX idx_usage_at ON usage(at);
+   CREATE INDEX idx_usage_doc ON usage(doc_id);`,
 ];
 
 export class Db {
