@@ -6,6 +6,11 @@ import { el, escapeHtml, openNoteEditor, showSidebarTab } from '../ui';
 import type { RendererContext, RendererModule } from './types';
 import type { PageView, PdfViewer } from './viewer';
 
+/** 하이라이트 없이 메모만 (밑줄·붙임 메모). 색을 칠하지 않는다 */
+export const NO_FILL = 'none';
+/** 쪽 위치에 붙인 메모(글자 선택 없음)인지 */
+export const isPin = (a: { text: string; rects: NormRect[] }) => !a.text && a.rects.length === 1 && a.rects[0].w < 0.05;
+
 export const COLORS = [
   { id: 'yellow', value: '#ffd54f', label: '노랑' },
   { id: 'green', value: '#81c784', label: '초록' },
@@ -187,7 +192,8 @@ export const annotationsModule: RendererModule = {
       COLORS.map(
         (c) => `<button class="swatch" data-color="${c.value}" title="${c.label} 하이라이트" style="background:${c.value}"></button>`,
       ).join('') +
-      `<button class="note-btn" data-action="note" title="메모 남기기">메모</button>` +
+      `<button class="note-btn" data-action="note" title="하이라이트하고 메모 남기기">메모</button>` +
+      `<button class="note-btn" data-action="note-only" title="색을 칠하지 않고 메모만 (밑줄로 표시)">메모만</button>` +
       `<button class="ask-btn" data-action="ask" title="선택한 부분을 인용해 Claude에게 질문">Claude에게 묻기</button>`;
     toolbar.addEventListener('mousedown', (e) => e.preventDefault()); // 선택 유지
 
@@ -256,7 +262,7 @@ export const annotationsModule: RendererModule = {
         if (sel.length) bus.emit('ask:quote', { text: sel.map((s) => s.text).join(' '), page: sel[0].page.index });
         return;
       }
-      if (btn.dataset.action === 'note') {
+      if (btn.dataset.action === 'note' || btn.dataset.action === 'note-only') {
         const sel = pending;
         const side = pendingSide;
         const quote = sel.map((s) => s.text).join(' ');
@@ -265,19 +271,28 @@ export const annotationsModule: RendererModule = {
         if (note !== null && note.trim()) {
           pending = sel;
           pendingSide = side;
-          await create(COLORS[0].value, note.trim());
+          await create(btn.dataset.action === 'note-only' ? NO_FILL : COLORS[0].value, note.trim());
         }
       }
     });
 
     // ---- 페이지 위 하이라이트 ----
     const drawPage = (side: AnnotationSide) => (page: PageView) => {
-      page.hlLayer.querySelectorAll('.hl:not(.hl-cite)').forEach((n) => n.remove());
+      page.hlLayer.querySelectorAll('.hl:not(.hl-cite), .hl-pin').forEach((n) => n.remove());
       for (const a of items.filter((x) => x.page === page.index && sideOf(x) === side)) {
-        a.rects.forEach((r, i) => {
-          const d = el('div', { class: 'hl' + (a.kind === 'note' ? ' hl-note' : '') });
+        if (isPin(a)) {
+          const r = a.rects[0];
+          const d = el('div', { class: 'hl-pin', title: a.note }, '📝');
           d.dataset.id = a.id;
-          d.style.cssText = `left:${r.x * 100}%;top:${r.y * 100}%;width:${r.w * 100}%;height:${r.h * 100}%;background:${a.color}`;
+          d.style.cssText = `left:${r.x * 100}%;top:${r.y * 100}%`;
+          page.hlLayer.appendChild(d);
+          continue;
+        }
+        const noFill = a.color === NO_FILL;
+        a.rects.forEach((r, i) => {
+          const d = el('div', { class: 'hl' + (noFill ? ' hl-noteonly' : a.kind === 'note' ? ' hl-note' : '') });
+          d.dataset.id = a.id;
+          d.style.cssText = `left:${r.x * 100}%;top:${r.y * 100}%;width:${r.w * 100}%;height:${r.h * 100}%;${noFill ? '' : `background:${a.color}`}`;
           if (a.kind === 'note' && i === 0) d.appendChild(el('span', { class: 'note-marker', title: a.note }, '✎'));
           page.hlLayer.appendChild(d);
         });
@@ -292,6 +307,49 @@ export const annotationsModule: RendererModule = {
     /** 목록에 보이는 카드: 연결 묶음은 원문 쪽 하나만 */
     const cardItems = () => items.filter((a) => sideOf(a) === 'orig' || !a.linkId || !items.some((b) => b.linkId === a.linkId && sideOf(b) === 'orig'));
     const cardFor = (a: Annotation) => (a.linkId ? cardItems().find((c) => c.linkId === a.linkId) : a) ?? a;
+
+    // ---- 쪽 아무 곳이나 우클릭 → 여기에 메모 (글자 선택·하이라이트 없이) ----
+    const pinMenu = el('div', { class: 'pin-menu', hidden: '' });
+    pinMenu.innerHTML = '<button data-act="pin">📝 여기에 메모</button>';
+    document.body.appendChild(pinMenu);
+    let pinAt: { side: AnnotationSide; page: PageView; x: number; y: number } | null = null;
+    const hidePinMenu = () => {
+      pinMenu.hidden = true;
+      pinAt = null;
+    };
+    for (const side of ['orig', 'ko'] as const) {
+      const v = viewers[side];
+      v.container.addEventListener('contextmenu', (e) => {
+        const pageDiv = (e.target as HTMLElement).closest<HTMLElement>('.page');
+        if (!pageDiv || !ctx.currentDoc()) return;
+        e.preventDefault();
+        const page = v.pages[Number(pageDiv.dataset.page) - 1];
+        const box = pageDiv.getBoundingClientRect();
+        pinAt = { side, page, x: (e.clientX - box.left) / box.width, y: (e.clientY - box.top) / box.height };
+        pinMenu.hidden = false;
+        pinMenu.style.left = `${Math.min(e.clientX, window.innerWidth - 160)}px`;
+        pinMenu.style.top = `${Math.min(e.clientY, window.innerHeight - 50)}px`;
+      });
+    }
+    document.addEventListener('mousedown', (e) => {
+      if (!pinMenu.hidden && !pinMenu.contains(e.target as Node)) hidePinMenu();
+    });
+    pinMenu.addEventListener('click', async () => {
+      const at = pinAt;
+      hidePinMenu();
+      const doc = ctx.currentDoc();
+      if (!at || !doc) return;
+      const note = await openNoteEditor({ quote: `p.${at.page.index} 이 위치에 붙이는 메모`, initial: '' });
+      if (note === null || !note.trim()) return;
+      const rect = { x: Math.max(0, at.x - 0.01), y: Math.max(0, at.y - 0.012), w: 0.02, h: 0.024 };
+      const base = { docId: doc.id, page: at.page.index, kind: 'note' as const, color: NO_FILL, text: '', note: note.trim(), rects: [rect] };
+      // 번역본이 있으면 반대쪽 같은 자리에도 (쪽 배치가 같으므로)
+      const linkId = links.length ? crypto.randomUUID() : null;
+      const made = [await api.addAnnotation({ ...base, side: at.side, linkId })];
+      if (linkId) made.push(await api.addAnnotation({ ...base, side: other(at.side), linkId }));
+      pushUndo(createdStep('붙임 메모 추가', made));
+      bus.emit('annotations:changed', { docId: doc.id });
+    });
 
     // 하이라이트 위를 클릭하면 목록에서 해당 항목을 보여준다
     for (const side of ['orig', 'ko'] as const) {
@@ -334,15 +392,15 @@ export const annotationsModule: RendererModule = {
           const pair = a.linkId ? items.find((b) => b.linkId === a.linkId && b.id !== a.id) : undefined;
           const tag = pair ? '<span class="side-tag" title="원문·번역 양쪽에 함께 표시됨">원문↔번역</span>' : sideOf(a) === 'ko' ? '<span class="side-tag">번역본</span>' : '';
           return `
-        <article class="card" data-id="${a.id}" style="--c:${a.color}">
+        <article class="card" data-id="${a.id}" style="--c:${a.color === NO_FILL ? '#b0b6c0' : a.color}">
           <header><span class="page-tag">p.${a.page}</span>${a.kind === 'note' ? '<span class="kind-tag">메모</span>' : ''}${tag}
             <span class="spacer"></span>
             ${COLORS.map((c) => `<button class="mini-swatch" data-act="color" data-color="${c.value}" style="background:${c.value}" title="${c.label}"></button>`).join('')}
             <button class="icon" data-act="edit" title="메모 편집">✎</button>
             <button class="icon" data-act="delete" title="삭제">🗑</button>
           </header>
-          <blockquote>${escapeHtml(a.text)}</blockquote>
-          ${pair && sideOf(pair) === 'ko' ? `<blockquote class="ko-quote">${escapeHtml(pair.text)}</blockquote>` : ''}
+          ${isPin(a) ? '<p class="pin-label">📝 쪽 위치에 붙인 메모</p>' : `<blockquote>${escapeHtml(a.text)}</blockquote>`}
+          ${pair && sideOf(pair) === 'ko' && pair.text ? `<blockquote class="ko-quote">${escapeHtml(pair.text)}</blockquote>` : ''}
           ${a.note ? `<p class="note">${escapeHtml(a.note)}</p>` : ''}
         </article>`;
         })

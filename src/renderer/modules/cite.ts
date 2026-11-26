@@ -1,6 +1,7 @@
 // 근거 표시: Claude 답변의 근거 원문을 본문에서 찾아 임시 하이라이트하고, 옆에 원문·번역 팝업을 띄운다.
 // 임시 하이라이트는 저장하지 않는다. [하이라이트로 저장]·[메모로 저장]을 눌러야 주석으로 남는다.
-import type { NormRect } from '../../shared/types';
+import type { SentenceLink } from '../../shared/translation';
+import type { Annotation, NormRect } from '../../shared/types';
 import { el } from '../ui';
 import { COLORS, mergeRects } from './annotations';
 import type { RendererContext, RendererModule } from './types';
@@ -72,8 +73,25 @@ async function waitForText(page: PageView): Promise<boolean> {
 export const citeModule: RendererModule = {
   id: 'cite',
   setup(ctx: RendererContext) {
-    const { api, bus, viewer } = ctx;
+    const { api, bus, viewer, koViewer } = ctx;
     let cleanup: (() => void) | null = null;
+    /** 번역본이 열려 있으면 문장 위치 (원문 근거 → 번역본 같은 문장) */
+    let links: SentenceLink[] = [];
+    bus.on('translation:loaded', ({ docId, links: l }) => {
+      if (ctx.currentDoc()?.id === docId) links = l;
+    });
+    bus.on('translation:cleared', () => (links = []));
+    const overlaps = (a: NormRect, b: NormRect) => {
+      const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+      const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+      return w > 0.002 && h > Math.min(a.h, b.h) * 0.4;
+    };
+    /** 원문에서 찾은 근거와 겹치는 문장들의 번역본 위치·번역문 */
+    const koOf = (page: number, rects: NormRect[]) => {
+      const hit = links.filter((l) => l.page === page && l.orig.some((a) => rects.some((b) => overlaps(a, b))));
+      const r = hit.flatMap((l) => l.ko);
+      return r.length ? { rects: mergeRects(r), text: hit.map((l) => l.koText).join(' ') } : null;
+    };
     const clear = () => {
       cleanup?.();
       cleanup = null;
@@ -101,13 +119,19 @@ export const citeModule: RendererModule = {
       const page = found?.page ?? target;
       if (found) viewer.scrollTo(page.index, Math.max(0, found.rects[0].y - 0.15));
 
-      // 임시 하이라이트
-      const marks = (found?.rects ?? []).map((r) => {
+      // 임시 하이라이트 (원문 + 번역본이 열려 있으면 번역본의 같은 문장도)
+      const mark = (pg: PageView, r: NormRect) => {
         const d = el('div', { class: 'hl hl-cite' });
         d.style.cssText = `left:${r.x * 100}%;top:${r.y * 100}%;width:${r.w * 100}%;height:${r.h * 100}%`;
-        page.hlLayer.appendChild(d);
+        pg.hlLayer.appendChild(d);
         return d;
-      });
+      };
+      const koPage = koViewer.pdf ? koViewer.pages[page.index - 1] : undefined;
+      const ko = found && koPage ? koOf(page.index, found.rects) : null;
+      const marks = [...(found?.rects ?? []).map((r) => mark(page, r)), ...(ko && koPage ? ko.rects.map((r) => mark(koPage, r)) : [])];
+      // '번역만' 보기면 번역본 쪽으로 이동해 보여 준다
+      const onlyKo = document.body.dataset.split === 'ko' && !!koPage;
+      if (onlyKo && ko) koViewer.scrollTo(page.index, Math.max(0, ko.rects[0].y - 0.15));
 
       // 팝업
       const showKo = c.ko && c.lang !== 'ko';
@@ -124,26 +148,26 @@ export const citeModule: RendererModule = {
       saveNote.title = showKo ? '번역을 메모로 남깁니다' : '근거임을 메모로 남깁니다';
       actions.append(saveHl, saveNote, close);
       pop.appendChild(actions);
-      const last = found?.rects[found.rects.length - 1];
+      if (ko && !onlyKo) pop.appendChild(el('p', { class: 'cite-hint' }, '오른쪽 번역본에도 같은 부분을 표시했습니다.'));
+      const anchorRects = onlyKo && ko ? ko.rects : found?.rects;
+      const last = anchorRects?.[anchorRects.length - 1];
       pop.style.top = last ? `calc(${(last.y + last.h) * 100}% + 8px)` : '24px';
-      pop.style.left = `${Math.min(Math.max(found?.rects[0].x ?? 0.08, 0.02), 0.45) * 100}%`;
+      pop.style.left = `${Math.min(Math.max(anchorRects?.[0].x ?? 0.08, 0.02), 0.45) * 100}%`;
       pop.addEventListener('mousedown', (e) => e.stopPropagation());
       pop.addEventListener('mouseup', (e) => e.stopPropagation());
-      page.div.appendChild(pop);
+      (onlyKo ? koPage! : page).div.appendChild(pop);
 
       const save = async (asNote: boolean) => {
         if (!found) return;
         const note = asNote ? (showKo ? `번역: ${c.ko}` : `Claude 답변 근거 [${c.id}]`) : '';
-        const made = await api.addAnnotation({
-          docId: doc.id,
-          page: page.index,
-          kind: asNote ? 'note' : 'highlight',
-          color: COLORS[0].value,
-          text: c.quote,
-          note,
-          rects: found.rects,
-        });
-        bus.emit('annotations:created', { annotations: [made], label: asNote ? '근거 메모 저장' : '근거 하이라이트 저장' });
+        const kind = asNote ? 'note' : 'highlight';
+        const linkId = ko ? crypto.randomUUID() : null;
+        const made: Annotation[] = [
+          await api.addAnnotation({ docId: doc.id, page: page.index, kind, color: COLORS[0].value, text: c.quote, note, rects: found.rects, side: 'orig', linkId }),
+        ];
+        // 번역본이 있으면 같은 문장에도 함께 저장 (원문·번역 연결)
+        if (ko) made.push(await api.addAnnotation({ docId: doc.id, page: page.index, kind, color: COLORS[0].value, text: ko.text, note, rects: ko.rects, side: 'ko', linkId }));
+        bus.emit('annotations:created', { annotations: made, label: asNote ? '근거 메모 저장' : '근거 하이라이트 저장' });
         bus.emit('annotations:changed', { docId: doc.id });
         clear();
       };
