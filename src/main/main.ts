@@ -148,7 +148,10 @@ async function start(): Promise<void> {
   win = new BrowserWindow({
     width: 1400,
     height: 900,
-    title: '논문 리더',
+    title: testDataDir ? '논문 리더 (자동 시험)' : '논문 리더',
+    // 자동 시험 창은 쓰고 있는 창을 가리거나 입력을 빼앗지 않게 포커스 없이 띄운다
+    show: !testDataDir,
+    skipTaskbar: !!testDataDir,
     webPreferences: {
       preload: join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -166,6 +169,14 @@ async function start(): Promise<void> {
     if (!url.startsWith('file://')) e.preventDefault();
   });
   win.on('closed', () => (win = null));
+  if (testDataDir) {
+    win.showInactive();
+    // 화면 제목이 바뀌어도 시험 창이라는 표시는 남긴다 (사용 중인 앱과 헷갈리지 않게)
+    win.on('page-title-updated', (e, t) => {
+      e.preventDefault();
+      win?.setTitle(`${t} (자동 시험)`);
+    });
+  }
   await win.loadFile(join(__dirname, '../renderer/index.html'));
   setupUpdater(() => win);
 }
