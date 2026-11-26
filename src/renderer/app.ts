@@ -128,7 +128,24 @@ function command(cmd: string) {
   }
 }
 
+const starBtnEl = document.getElementById('star-btn') as HTMLButtonElement;
+function showStar(doc: DocumentRecord | null) {
+  const on = !!doc?.starred;
+  starBtnEl.textContent = on ? '★' : '☆';
+  starBtnEl.classList.toggle('on', on);
+  starBtnEl.title = on ? '중요 표시 끄기' : '이 논문에 중요 표시 (★)';
+}
+starBtnEl.addEventListener('click', async () => {
+  if (!current) return;
+  const on = !current.starred;
+  await api.setStarred([current.id], on);
+  current = { ...current, starred: on };
+  showStar(current);
+  bus.emit('library:changed', undefined);
+});
+
 function showDocTitle(doc: DocumentRecord) {
+  showStar(doc);
   titleEl.textContent = doc.fileName;
   titleEl.title = doc.path;
   document.title = `${doc.fileName} - 논문 리더`;

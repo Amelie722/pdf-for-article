@@ -5,7 +5,7 @@ import type { Collection, LibraryItem } from '../../shared/types';
 import { askText, escapeHtml } from '../ui';
 import type { RendererContext, RendererModule } from './types';
 
-type SortKey = 'author' | 'year' | 'title' | 'journal' | 'added' | 'index';
+type SortKey = 'author' | 'year' | 'title' | 'journal' | 'added' | 'index' | 'star';
 type ViewMode = 'list' | 'cards';
 const DRAG_TYPE = 'application/x-paper-ids';
 const VIEW_KEY = 'library.view';
@@ -18,6 +18,7 @@ interface Row {
   journal: string;
   added: string;
   index: string;
+  star: string;
 }
 
 const toRow = (item: LibraryItem): Row => {
@@ -30,6 +31,7 @@ const toRow = (item: LibraryItem): Row => {
     journal: p?.journal ?? '',
     added: item.doc.addedAt,
     index: p?.isPaper ? p.indexing.join(', ') : '',
+    star: item.doc.starred ? '★' : '',
   };
 };
 
@@ -63,6 +65,9 @@ export const libraryModule: RendererModule = {
     const searchEl = document.getElementById('lib-search') as HTMLInputElement;
     const papersOnlyEl = document.getElementById('lib-papers-only') as HTMLInputElement;
     const indexFilterEl = document.getElementById('lib-index-filter') as HTMLSelectElement;
+    const starredOnlyEl = document.getElementById('lib-starred-only') as HTMLInputElement;
+    const starBtn = (it: LibraryItem) =>
+      `<button class="star-btn${it.doc.starred ? ' on' : ''}" data-star="${it.doc.id}" title="${it.doc.starred ? '중요 표시 끄기' : '중요 표시'}">${it.doc.starred ? '★' : '☆'}</button>`;
     const unlinkBtn = document.getElementById('lib-unlink') as HTMLButtonElement;
     const menu = document.getElementById('ctx-menu')!;
     const viewBtns = document.querySelectorAll<HTMLButtonElement>('[data-view-mode]');
@@ -101,6 +106,7 @@ export const libraryModule: RendererModule = {
       let rows = items
         .filter((i) => node === 'all' || (node === 'unfiled' ? !i.collectionIds.length : i.collectionIds.includes(node)))
         .filter((i) => !papersOnlyEl.checked || i.paper?.isPaper)
+        .filter((i) => !starredOnlyEl.checked || i.doc.starred)
         .filter((i) => !indexFilterEl.value || (!!i.paper?.isPaper && INDEX_GROUPS[indexFilterEl.value](i.paper.indexing)))
         .map(toRow);
       if (q) {
@@ -131,14 +137,15 @@ export const libraryModule: RendererModule = {
         th.classList.toggle('desc', th.dataset.sort === sort.key && sort.dir === -1);
       });
       if (!rows.length) {
-        tbody.innerHTML = `<tr><td class="empty" colspan="6">${emptyText()}</td></tr>`;
+        tbody.innerHTML = `<tr><td class="empty" colspan="7">${emptyText()}</td></tr>`;
         return;
       }
       tbody.innerHTML = rows
         .map((r) => {
           const id = r.item.doc.id;
           const tag = r.item.paper?.isPaper ? '' : '<span class="tag-doc">PDF</span>';
-          return `<tr draggable="true" data-id="${id}" class="${selected.has(id) ? 'selected' : ''}" title="${escapeHtml(r.item.doc.path)}">
+          return `<tr draggable="true" data-id="${id}" class="${selected.has(id) ? 'selected' : ''}${r.item.doc.starred ? ' starred' : ''}" title="${escapeHtml(r.item.doc.path)}">
+            <td class="star-cell">${starBtn(r.item)}</td>
             <td>${escapeHtml(r.author)}</td>
             <td>${escapeHtml(r.year)}</td>
             <td class="title">${tag}${escapeHtml(r.title)}</td>
@@ -171,7 +178,8 @@ export const libraryModule: RendererModule = {
                 <span class="pv-text">${p.note ? `✎ ${escapeHtml(p.note)}` : `“${escapeHtml(p.text)}”`}</span></li>`,
             )
             .join('');
-          return `<article class="paper-card${selected.has(id) ? ' selected' : ''}" draggable="true" data-id="${id}" title="${escapeHtml(it.doc.path)}">
+          return `<article class="paper-card${selected.has(id) ? ' selected' : ''}${it.doc.starred ? ' starred' : ''}" draggable="true" data-id="${id}" title="${escapeHtml(it.doc.path)}">
+            ${starBtn(it)}
             <h3>${it.paper?.isPaper ? '' : '<span class="tag-doc">PDF</span>'}${escapeHtml(r.title)}</h3>
             ${byline ? `<p class="byline">${escapeHtml(byline)}</p>` : ''}
             ${r.journal ? `<p class="journal">${escapeHtml(r.journal)}</p>` : ''}
@@ -234,6 +242,7 @@ export const libraryModule: RendererModule = {
     });
     searchEl.addEventListener('input', renderMain);
     papersOnlyEl.addEventListener('change', renderMain);
+    starredOnlyEl.addEventListener('change', renderMain);
     indexFilterEl.addEventListener('change', renderMain);
 
     // ---- 목록·카드 공통 조작 ----
@@ -248,7 +257,27 @@ export const libraryModule: RendererModule = {
       }
     };
 
+    const toggleStar = async (ids: string[], on: boolean) => {
+      await api.setStarred(ids, on);
+      await reload();
+      const cur = ctx.currentDoc();
+      if (cur && ids.includes(cur.id)) bus.emit('document:updated', { doc: { ...cur, starred: on } });
+    };
     for (const container of [tbody, cardsEl]) {
+      container.addEventListener(
+        'click',
+        (e) => {
+          const b = (e.target as HTMLElement).closest<HTMLElement>('[data-star]');
+          if (!b) return;
+          e.stopPropagation();
+          const it = items.find((i) => i.doc.id === b.dataset.star);
+          if (it) void toggleStar([it.doc.id], !it.doc.starred);
+        },
+        true,
+      );
+      container.addEventListener('dblclick', (e) => {
+        if ((e.target as HTMLElement).closest('[data-star]')) e.stopImmediatePropagation();
+      }, true);
       container.addEventListener('click', (e) => {
         const id = idOf(e);
         if (!id) return;
@@ -332,6 +361,7 @@ export const libraryModule: RendererModule = {
         .join('');
       menu.innerHTML = `
         <li data-menu="open">${ids.length > 1 ? `열기 (첫 번째)` : '열기'}</li>
+        <li data-menu="star">${sel.every((i) => i.doc.starred) ? '☆ 중요 표시 끄기' : '★ 중요 표시'}</li>
         <li class="sep"></li>
         <li class="has-sub">컬렉션에 추가 ▸
           <ul class="submenu">${collItems || '<li class="disabled">컬렉션이 없습니다</li>'}
@@ -365,6 +395,7 @@ export const libraryModule: RendererModule = {
       }
       hideMenu();
       if (act === 'open' && ids[0]) await openItem(ids[0]);
+      else if (act === 'star') await toggleStar(ids, !items.filter((i) => ids.includes(i.doc.id)).every((i) => i.doc.starred));
       else if (act === 'unlink') await unlink();
       else if (act === 'new') {
         const name = await askText({ title: '새 컬렉션 이름', placeholder: '예: 학위논문 선행연구' });

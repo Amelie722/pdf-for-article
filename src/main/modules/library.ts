@@ -88,6 +88,10 @@ export const libraryModule: MainModule = {
       }
     });
 
+    handle(Channels.setStarred, (_e, docIds: string[], starred: boolean) => {
+      for (const id of docIds) db.run('UPDATE documents SET starred = ? WHERE id = ?', [starred ? 1 : 0, id]);
+    });
+
     handle(Channels.revealDocument, (_e, docId: string) => {
       shell.showItemInFolder(getDocument(db, docId).path);
     });

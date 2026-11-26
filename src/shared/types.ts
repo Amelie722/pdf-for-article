@@ -10,6 +10,8 @@ export interface DocumentRecord {
   fileName: string;
   addedAt: string;
   lastOpenedAt: string;
+  /** 중요 표시 (★) */
+  starred: boolean;
 }
 
 /** 페이지 크기 대비 비율(0~1)로 저장한 사각형. 확대 배율과 무관하다. */
@@ -262,6 +264,8 @@ export interface Api {
   removeFromCollection(collectionId: string, docIds: string[]): Promise<void>;
   /** 탐색기에서 파일 위치 열기 */
   revealDocument(docId: string): Promise<void>;
+  /** 중요 표시(★) 켜기·끄기 */
+  setStarred(docIds: string[], starred: boolean): Promise<void>;
 
   // 설정
   getSettings(): Promise<AppSettings>;
@@ -341,6 +345,7 @@ export const Channels = {
   addToCollection: 'library:add-to-collection',
   removeFromCollection: 'library:remove-from-collection',
   revealDocument: 'library:reveal',
+  setStarred: 'library:set-starred',
   getSettings: 'settings:get',
   setClaudeModel: 'settings:set-model',
   setClaudeProvider: 'settings:set-provider',

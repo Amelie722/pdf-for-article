@@ -13,6 +13,7 @@ export interface DocRow {
   file_name: string;
   added_at: string;
   last_opened_at: string;
+  starred?: number;
 }
 
 export const toRecord = (r: DocRow): DocumentRecord => ({
@@ -21,6 +22,7 @@ export const toRecord = (r: DocRow): DocumentRecord => ({
   fileName: r.file_name,
   addedAt: r.added_at,
   lastOpenedAt: r.last_opened_at,
+  starred: !!r.starred,
 });
 
 /** 문서 한 건. 없으면 오류 */

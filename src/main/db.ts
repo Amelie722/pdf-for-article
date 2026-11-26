@@ -136,6 +136,8 @@ const MIGRATIONS: string[] = [
    ALTER TABLE papers ADD COLUMN indexing TEXT NOT NULL DEFAULT '[]';
    ALTER TABLE papers ADD COLUMN index_mode TEXT NOT NULL DEFAULT 'auto';
    ALTER TABLE papers ADD COLUMN doaj INTEGER;`,
+  // v7: 중요 표시
+  `ALTER TABLE documents ADD COLUMN starred INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 export class Db {

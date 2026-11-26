@@ -358,3 +358,17 @@ body[data-split="both"] #viewer.active-pane, body[data-split="both"] #viewer-ko.
 .pin-menu button { border: none; background: transparent; padding: 6px 12px; }
 .pin-menu button:hover { background: #eef3fd; }
 .pin-label { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+
+/* ---- 중요 표시 ---- */
+.star-btn { border: none; background: transparent; padding: 0 2px; font-size: 16px; line-height: 1; color: #c3c7cf; cursor: pointer; }
+.star-btn:hover { color: #f5a623; background: transparent; }
+.star-btn.on { color: #f5a623; }
+#lib-table td.star-cell { text-align: center; padding: 4px 2px; }
+#lib-table tr.starred td { background: #fffaf0; }
+#lib-table tr.starred.selected td { background: #e3ecfd; }
+.paper-card { position: relative; }
+.paper-card .star-btn { position: absolute; top: 8px; right: 8px; font-size: 18px; }
+.paper-card h3 { padding-right: 22px; }
+.paper-card.starred { border-color: #f5d48a; background: #fffdf5; }
+.star-toggle { font-size: 16px; padding: 2px 8px; color: #9aa0a8; }
+.star-toggle.on { color: #f5a623; border-color: #f5d48a; background: #fffaf0; }
