@@ -52,6 +52,12 @@ results.push(run('휠 확대·실행 취소', 'zoom-undo.js', [project, join(wor
 // 5) 중요 표시 (1번 시험의 라이브러리 사용)
 results.push(run('중요 표시 ★', 'star-test.js', [project, join(work, 'main', 'data')]));
 
+// 6) 서지 찾기: 참고문헌 DOI에 속지 않기, 제목으로 찾기, 잘못 저장된 서지 고치기
+mkdirSync(join(work, 'bib'), { recursive: true });
+const bibPdf = join(work, 'bib', 'ijaseit.pdf');
+copyFileSync(join(fixtures, 'ijaseit.pdf'), bibPdf);
+results.push(run('서지 찾기 (DOI 없는 논문)', 'biblio-test.js', [project, join(work, 'bib', 'data'), bibPdf]));
+
 console.log('\n=== 요약 ===');
 for (const r of results) console.log(`${r.ok ? '통과' : '실패'}  ${r.name}`);
 const failed = results.filter((r) => !r.ok).length;

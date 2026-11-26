@@ -3,7 +3,7 @@ import { BrowserWindow, dialog } from 'electron';
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, rename, unlink } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
-import { cleanTitle, detectPaper, guessYear, normalizePdfName, parseAuthorList } from '../../shared/paper';
+import { cleanTitle, detectPaper, findIssn, findOwnDoi, guessYear, normalizePdfName, parseAuthorList, titleMatchesText } from '../../shared/paper';
 import { Author, Channels, DocumentRecord, PaperMeta, PaperPatch, PaperProbe, PromptState } from '../../shared/types';
 import type { Db } from '../db';
 import { fetchDoaj, lookupIndexing } from '../journal-index';
@@ -92,34 +92,78 @@ function savePaper(db: Db, m: PaperMeta): PaperMeta {
 
 const stripTags = (s: string) => s.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
 
+const CROSSREF_HEADERS = { 'User-Agent': 'PaperReader (desktop PDF reader)' };
+
+/** Crossref 응답 한 건을 서지로 */
+function fromCrossref(msg: any, doi = ''): Partial<PaperMeta> {
+  const authors: Author[] = (msg.author ?? [])
+    .map((a: any) => ({ family: String(a.family ?? a.name ?? '').trim(), given: String(a.given ?? '').trim() }))
+    .filter((a: Author) => a.family);
+  const dateParts = msg.issued?.['date-parts'] ?? msg['published-print']?.['date-parts'] ?? msg['published-online']?.['date-parts'];
+  const year = Number(dateParts?.[0]?.[0]) || null;
+  return {
+    doi: String(msg.DOI ?? doi),
+    title: stripTags(String(msg.title?.[0] ?? '')),
+    authors,
+    year,
+    journal: stripTags(String(msg['container-title']?.[0] ?? '')),
+    issn: Array.isArray(msg.ISSN) ? msg.ISSN.map(String) : [],
+    source: 'crossref',
+  };
+}
+
 /** Crossref에서 DOI의 서지를 가져온다. 인터넷이 안 되거나 없는 DOI면 null */
 export async function lookupCrossref(doi: string): Promise<Partial<PaperMeta> | null> {
   if (!doi) return null;
   try {
     const res = await fetch(`https://api.crossref.org/works/${encodeURIComponent(doi)}`, {
-      headers: { 'User-Agent': 'PaperReader (desktop PDF reader)' },
+      headers: CROSSREF_HEADERS,
       signal: AbortSignal.timeout(10000),
     });
     if (!res.ok) return null;
-    const msg = ((await res.json()) as { message: any }).message;
-    const authors: Author[] = (msg.author ?? [])
-      .map((a: any) => ({ family: String(a.family ?? a.name ?? '').trim(), given: String(a.given ?? '').trim() }))
-      .filter((a: Author) => a.family);
-    const dateParts = msg.issued?.['date-parts'] ?? msg['published-print']?.['date-parts'] ?? msg['published-online']?.['date-parts'];
-    const year = Number(dateParts?.[0]?.[0]) || null;
-    return {
-      doi: String(msg.DOI ?? doi),
-      title: stripTags(String(msg.title?.[0] ?? '')),
-      authors,
-      year,
-      journal: stripTags(String(msg['container-title']?.[0] ?? '')),
-      issn: Array.isArray(msg.ISSN) ? msg.ISSN.map(String) : [],
-      source: 'crossref',
-    };
+    return fromCrossref(((await res.json()) as { message: any }).message, doi);
   } catch (err) {
     console.warn('[paper] Crossref 조회 실패', err);
     return null;
   }
+}
+
+/** 제목 등으로 Crossref 검색 (ISSN을 알면 그 학술지 안에서) */
+async function searchCrossref(query: string, issn?: string): Promise<Partial<PaperMeta>[]> {
+  const q = new URLSearchParams({ 'query.bibliographic': query.slice(0, 400), rows: '5' });
+  if (issn) q.set('filter', `issn:${issn}`);
+  try {
+    const res = await fetch(`https://api.crossref.org/works?${q}`, { headers: CROSSREF_HEADERS, signal: AbortSignal.timeout(12000) });
+    if (!res.ok) return [];
+    const items = ((await res.json()) as { message: { items?: any[] } }).message.items ?? [];
+    return items.map((m) => fromCrossref(m));
+  } catch (err) {
+    console.warn('[paper] Crossref 검색 실패', err);
+    return [];
+  }
+}
+
+/**
+ * PDF에 맞는 서지 찾기.
+ * 1) 본문의 DOI로 조회하되, 돌아온 제목이 PDF 앞부분에 실제로 있을 때만 믿는다.
+ * 2) 아니면 제목 후보로 Crossref를 검색해, 제목이 PDF와 맞는 첫 결과를 쓴다.
+ */
+export async function findBibliography(probe: PaperProbe, doi: string, titleGuess: string): Promise<Partial<PaperMeta> | null> {
+  const front = probe.headText.slice(0, 12000);
+  if (doi) {
+    const found = await lookupCrossref(doi);
+    // 한글 논문은 영문 제목이 끝쪽(영문 초록)에만 있기도 해서 끝쪽까지 본다
+    if (found?.title && titleMatchesText(found.title, front + '\n' + probe.tailText)) return found;
+  }
+  const query = titleGuess || front.slice(0, 300);
+  if (!query.trim()) return null;
+  const issns = findIssn(front);
+  for (const issn of issns.length ? [issns[0], undefined] : [undefined]) {
+    for (const cand of await searchCrossref(query, issn)) {
+      if (cand.title && titleMatchesText(cand.title, front)) return cand;
+    }
+  }
+  return null;
 }
 
 const samePath = (a: string, b: string) => resolve(a).toLowerCase() === resolve(b).toLowerCase();
@@ -180,7 +224,10 @@ export const paperModule: MainModule = {
 
     handle(Channels.detectPaper, async (_e, docId: string, probe: PaperProbe): Promise<PaperMeta> => {
       const existing = getPaper(db, docId);
-      if (existing) return existing;
+      // 예전 방식(참고문헌의 DOI)으로 잘못 가져온 서지는 다시 찾고, 서지 창을 다시 띄운다
+      const oldDoi = (existing?.source === 'crossref' && existing.doi.toLowerCase()) || '';
+      const wrong = !!oldDoi && probe.tailText.toLowerCase().includes(oldDoi) && findOwnDoi(probe.headText).toLowerCase() !== oldDoi;
+      if (existing && !wrong) return existing;
       const d = detectPaper(probe);
       let meta: PaperMeta = {
         docId,
@@ -198,8 +245,9 @@ export const paperModule: MainModule = {
         indexing: [],
         indexMode: 'auto',
       };
-      if (d.isPaper && d.doi) {
-        const found = await lookupCrossref(d.doi);
+      if (wrong) meta = { ...meta, isPaper: true };
+      if (meta.isPaper) {
+        const found = await findBibliography(probe, d.doi, meta.title);
         if (found) meta = { ...meta, ...found, title: found.title || meta.title, authors: found.authors?.length ? found.authors : meta.authors };
       }
       const saved = savePaper(db, meta);

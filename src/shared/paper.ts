@@ -10,6 +10,43 @@ export function findDoi(text: string): string {
   return m[1].replace(/[.,;:)\]}>'"]+$/, '');
 }
 
+/**
+ * 이 논문 자신의 DOI. 참고문헌 목록에 있는 남의 DOI를 잡지 않도록 참고문헌 제목 앞까지만 보고,
+ * "doi"·"doi.org"가 붙은 것을 먼저 고른다.
+ */
+export function findOwnDoi(text: string): string {
+  const refAt = text.search(/(^|\n)\s*(\d+\.?\s*)?(references|bibliography|works cited|참\s?고\s?문\s?헌)\s*(\n|$)/i);
+  const body = refAt >= 0 ? text.slice(0, refAt) : text;
+  const labeled = body.match(/(?:doi\s*[:：]?\s*|doi\.org\/)(10\.\d{4,9}\/[^\s"<>]+)/i);
+  if (labeled) return labeled[1].replace(/[.,;:)\]}>'"]+$/, '');
+  return findDoi(body);
+}
+
+const compact = (s: string) => s.toLowerCase().replace(/[^a-z0-9가-힣]+/g, '');
+const STOP = new Set(['the', 'and', 'for', 'from', 'with', 'into', 'over', 'under', 'between', 'about', 'using', 'based', 'its', 'their', 'this', 'that', 'here', 'there', 'how', 'what', 'why', 'via', 'are', 'was', 'were', 'not']);
+const words = (s: string) => s.toLowerCase().split(/[^a-z0-9가-힣]+/).filter((w) => (/[가-힣]/.test(w) ? w.length >= 2 : w.length >= 3) && !STOP.has(w));
+
+/**
+ * 서지의 제목이 PDF 앞부분 글자에 실제로 있는지. Crossref가 엉뚱한 논문을 돌려줬는지 가리는 데 쓴다.
+ * - 줄바꿈·띄어쓰기·문장부호 차이를 무시하고 통째로 들어 있으면 맞음
+ * - 긴 제목(핵심 낱말 5개 이상)은 핵심 낱말의 85% 이상이 있으면 맞음 (하이픈 나눔 등 대비)
+ * - 짧은 제목은 낱말이 흔해서 우연히 겹치기 쉬우므로 통째로 있어야 맞음
+ */
+export function titleMatchesText(title: string, text: string): boolean {
+  const t = compact(title);
+  if (t.length < 4) return false;
+  if (compact(text).includes(t)) return true;
+  const tw = words(title);
+  if (tw.length < 5) return false;
+  const have = new Set(words(text));
+  return tw.filter((w) => have.has(w)).length / tw.length >= 0.85;
+}
+
+/** 본문에 적힌 ISSN (예: "ISSN: 2088-5334") */
+export function findIssn(text: string): string[] {
+  return [...new Set([...text.matchAll(/\b(?:e-?|p-?|print |online )?issn\s*[:：]?\s*(\d{4}-?\d{3}[\dxX])/gi)].map((m) => m[1].toUpperCase().replace(/^(\d{4})(\d{3}[\dX])$/, '$1-$2')))];
+}
+
 /** arXiv 번호 (예: arXiv:2301.01234v2) */
 export function findArxivId(text: string): string {
   const m = text.match(/arXiv:\s?(\d{4}\.\d{4,5})(v\d+)?/i);
@@ -30,10 +67,12 @@ export interface Detection {
 export function detectPaper(p: PaperProbe): Detection {
   const head = p.headText;
   const all = `${p.info.title ?? ''}\n${p.info.subject ?? ''}\n${head}`;
-  const doi = findDoi(all) || findDoi(p.tailText);
+  // 끝쪽(참고문헌)의 DOI는 남의 논문이므로 이 논문의 DOI로 쓰지 않고 "논문다움" 점수에만 쓴다
+  const doi = findOwnDoi(all);
   const arxivId = findArxivId(all);
   let score = 0;
   if (doi) score += 3;
+  else if (findDoi(p.tailText)) score += 1;
   if (arxivId) score += 3;
   if (/\babstract\b|초\s?록|요\s?약\s*[:：]?/i.test(head)) score += 2;
   if (/\b(references|bibliography|works cited)\b|참\s?고\s?문\s?헌/i.test(p.tailText + head)) score += 2;

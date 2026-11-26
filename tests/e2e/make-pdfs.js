@@ -72,7 +72,40 @@ async function plain() {
   fs.writeFileSync(path.join(out, 'receipt.pdf'), await doc.save());
 }
 
+// 첫 쪽에 DOI가 없고, 참고문헌에만 남의 DOI가 있는 논문 (예전엔 참고문헌 DOI로 엉뚱한 서지를 가져왔다)
+async function noDoi() {
+  const doc = await PDFDocument.create();
+  doc.setTitle('Microsoft Word - Seung-Ju 05_AAP');
+  const font = await doc.embedFont(StandardFonts.TimesRoman);
+  for (let i = 1; i <= 5; i++) {
+    const p = doc.addPage([595, 842]);
+    let y = 780;
+    const line = (t, size = 10) => {
+      p.drawText(t, { x: 50, y, size, font });
+      y -= size + 7;
+    };
+    if (i === 1) {
+      line('Vol.14 (2024) No. 6', 9);
+      line('ISSN: 2088-5334', 9);
+      line('Effect of Artificial Intelligence Convergence Education', 17);
+      line('Using ChatGPT on Computational Thinking of High School Students', 17);
+      line('in Korea', 17);
+      line('Seung-Ju Hong, Youngjun Lee, Seong-Won Kim', 11);
+      line('Abstract - Artificial intelligence (AI) has been integrated into various fields.', 9);
+      line('Keywords - ChatGPT; computational thinking; chatbot', 9);
+      line('I. INTRODUCTION', 11);
+    }
+    if (i === 5) {
+      line('REFERENCES', 11);
+      line('[1] J. McCarthy, "From here to human-level AI," Artificial Intelligence, vol. 171, 2007, doi: 10.1016/j.artint.2007.10.009.', 8);
+    }
+    for (let k = 0; k < 20; k++) line(`Students used generative AI to solve problems with computational thinking. (page ${i}, line ${k + 1})`);
+  }
+  fs.writeFileSync(path.join(out, 'ijaseit.pdf'), await doc.save());
+}
+
 (async () => {
+  await noDoi();
   await english();
   await korean();
   await plain();

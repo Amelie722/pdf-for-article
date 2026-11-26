@@ -198,16 +198,19 @@ export const paperModule: RendererModule = {
     bus.on('document:opened', async ({ doc, pdf }) => {
       paper = await api.getPaper(doc.id);
       showChip();
-      if (!paper) {
+      // Crossref에서 가져온 서지도 다시 보낸다: main이 PDF 제목과 안 맞으면(예전에 참고문헌 DOI를 잘못 잡은 경우) 다시 찾는다
+      if (!paper || paper.source === 'crossref') {
+        const before = paper;
         try {
           paper = await api.detectPaper(doc.id, await probe(pdf));
         } catch (err) {
           console.error('[paper] 판정 실패', err);
-          return;
+          if (!before) return;
+          paper = before;
         }
         if (ctx.currentDoc()?.id !== doc.id) return;
         showChip();
-        bus.emit('paper:changed', { docId: doc.id, paper });
+        if (!before || paper.title !== before.title || paper.doi !== before.doi) bus.emit('paper:changed', { docId: doc.id, paper });
       }
       if (paper.isPaper && (paper.promptState === '' || paper.promptState === 'later')) void openDialog(true);
     });
