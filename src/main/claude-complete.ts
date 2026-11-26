@@ -27,7 +27,7 @@ export interface Completer {
 
 export function makeCompleter(settings: AppSettings, apiKey: string | null): Completer {
   // 개발용: 레이아웃 시험 때 Claude를 부르지 않고 가짜 번역을 돌려준다 (구독 사용량 절약)
-  if (process.env.PAPER_READER_FAKE_TRANSLATE === '1') return fakeCompleter();
+  if (process.env.PAPER_READER_FAKE_TRANSLATE === '1' || process.env.PAPER_READER_FAKE_CLAUDE === '1') return fakeCompleter();
   return settings.claudeProvider === 'api' ? apiCompleter(settings.claudeModel, apiKey) : cliCompleter(settings.cliPath, settings.claudeModel);
 }
 
@@ -36,6 +36,12 @@ function fakeCompleter(): Completer {
   return {
     abort: () => undefined,
     run: async (_system, prompt, onText) => {
+      // 컬렉션 추천 시험: 첫 컬렉션을 고른다
+      if (prompt.includes('<collections>')) {
+        await sleep(300);
+        const first = prompt.match(/\[(C\d+)\]/)?.[1];
+        return { text: JSON.stringify({ picks: first ? [{ id: first, reason: '시험용 추천' }] : [], new: first ? '' : '시험 컬렉션', newReason: '' }), usage: null };
+      }
       const m = prompt.match(/<sentences>\s*([\s\S]*?)\s*<\/sentences>/);
       if (!m) {
         await sleep(1500);

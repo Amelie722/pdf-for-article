@@ -35,7 +35,37 @@ const check = (n, ok, d = '') => (results.push(ok), console.log(ok ? 'PASS' : 'F
   await win.waitForSelector('#paper-dialog[open]', { timeout: 30000 });
   const fixed = { title: await v('title'), authors: await v('authors') };
   check('잘못 저장된 서지는 다시 열면 고쳐지고 창이 다시 뜸', /computational thinking/i.test(fixed.title) && !/McCarthy/.test(fixed.authors), fixed.title);
+
+  // ---- 컬렉션 추천 (가짜 Claude) ----
+  // 컬렉션이 없으면 새 컬렉션을 제안 → 눌러서 만들고 넣기
+  await win.waitForSelector('#paper-dialog .sug-chip.new', { timeout: 15000 });
+  await win.click('#paper-dialog .sug-chip.new');
+  await win.waitForTimeout(600);
+  const pc1 = await win.textContent('#paper-dialog .pd-colls');
+  check('추천: 새 컬렉션 만들어 넣기', /시험 컬렉션/.test(pc1), pc1);
+  // 컬렉션이 있으면 기존 컬렉션을 추천 → 누르면 빠지고, 다시 누르면 들어감
+  await win.click('#paper-dialog [data-act=suggest]');
+  await win.waitForSelector('#paper-dialog .sug-chip[data-cid]', { timeout: 15000 });
+  const chipOn = await win.getAttribute('#paper-dialog .sug-chip[data-cid]', 'class');
+  await win.click('#paper-dialog .sug-chip[data-cid]');
+  await win.waitForTimeout(500);
+  const pc2 = await win.textContent('#paper-dialog .pd-colls');
+  await win.click('#paper-dialog .sug-chip[data-cid]');
+  await win.waitForTimeout(500);
+  const pc3 = await win.textContent('#paper-dialog .pd-colls');
+  check('추천: 기존 컬렉션 칩으로 빼기·넣기', /on/.test(chipOn) && /없음/.test(pc2) && /시험 컬렉션/.test(pc3), `${pc2} → ${pc3}`);
   await win.click('#paper-dialog button[value=later]');
+  await win.waitForTimeout(400);
+
+  // ---- 쪽 번호 ----
+  const total = await win.textContent('#page-total');
+  check('쪽 번호: 전체 쪽 표시', /\/\s*5/.test(total), total);
+  await win.click('#page-input');
+  await win.keyboard.type('4');
+  await win.keyboard.press('Enter');
+  await win.waitForTimeout(1200);
+  const now = await win.inputValue('#page-input');
+  check('쪽 번호: 숫자 넣고 Enter로 이동', now === '4', now);
 
   await app.close();
   const ok = results.every(Boolean);

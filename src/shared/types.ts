@@ -182,7 +182,16 @@ export interface TokenUsage {
   costUsd: number;
 }
 
-export type UsageKind = 'ask' | 'glossary' | 'translate';
+export type UsageKind = 'ask' | 'glossary' | 'translate' | 'suggest';
+
+/** 초록으로 고른 컬렉션 추천 */
+export interface CollectionSuggestion {
+  picks: Array<{ collectionId: string; name: string; reason: string }>;
+  /** 어울리는 기존 컬렉션이 없을 때 새로 만들 이름 (없으면 빈 문자열) */
+  newName: string;
+  newReason: string;
+  error?: string;
+}
 
 export interface UsageTotal extends TokenUsage {
   count: number;
@@ -248,6 +257,8 @@ export interface Api {
   updatePaper(docId: string, patch: PaperPatch): Promise<PaperMeta>;
   /** DOI로 Crossref에서 서지를 다시 가져온다 (저장하지 않고 돌려만 준다) */
   lookupDoi(doi: string): Promise<Partial<PaperMeta> | null>;
+  /** 논문 제목·초록·주제어를 보고 기존 컬렉션 중 어울리는 곳을 Claude가 추천 */
+  suggestCollections(docId: string, info: { title: string; abstract: string; keywords: string }): Promise<CollectionSuggestion>;
   /** 파일 이름 변경. 같은 이름이 있으면 번호를 붙인다. */
   renameDocument(docId: string, fileName: string): Promise<DocumentRecord>;
   /** 논문 폴더로 이동. 폴더가 안 정해졌으면 고르는 창을 띄운다. 취소하면 null */
@@ -335,6 +346,7 @@ export const Channels = {
   detectPaper: 'paper:detect',
   updatePaper: 'paper:update',
   lookupDoi: 'paper:lookup-doi',
+  suggestCollections: 'suggest:collections',
   renameDocument: 'paper:rename',
   moveToPaperFolder: 'paper:move-to-folder',
   listLibrary: 'library:list',

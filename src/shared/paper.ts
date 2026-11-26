@@ -47,6 +47,20 @@ export function findIssn(text: string): string[] {
   return [...new Set([...text.matchAll(/\b(?:e-?|p-?|print |online )?issn\s*[:：]?\s*(\d{4}-?\d{3}[\dxX])/gi)].map((m) => m[1].toUpperCase().replace(/^(\d{4})(\d{3}[\dX])$/, '$1-$2')))];
 }
 
+/** 논문 앞부분에서 초록·주제어를 잘라 낸다 (컬렉션 추천용). 초록 표시가 없으면 앞부분 일부 */
+export function extractAbstract(head: string): { abstract: string; keywords: string } {
+  const kw = head.match(/(?:key\s?words?|index terms|주\s?제\s?어|핵심어|키워드)\s*[:：—–-]?\s*([^\n]{3,300})/i);
+  const start = head.search(/\babstract\b|초\s?록|요\s?약\s*[:：]/i);
+  let abstract = '';
+  if (start >= 0) {
+    const rest = head.slice(start, start + 4000);
+    const end = rest.slice(20).search(/key\s?words?|index terms|주\s?제\s?어|핵심어|키워드|\bintroduction\b|(^|\n)\s*(I\.|1\.?)\s+[A-Z가-힣]|서\s?론/i);
+    abstract = end >= 0 ? rest.slice(0, end + 20) : rest.slice(0, 2500);
+  }
+  if (abstract.replace(/\s/g, '').length < 80) abstract = head.slice(0, 2000);
+  return { abstract: abstract.replace(/\s+/g, ' ').trim().slice(0, 2500), keywords: (kw?.[1] ?? '').trim() };
+}
+
 /** arXiv 번호 (예: arXiv:2301.01234v2) */
 export function findArxivId(text: string): string {
   const m = text.match(/arXiv:\s?(\d{4}\.\d{4,5})(v\d+)?/i);

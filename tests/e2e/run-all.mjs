@@ -11,7 +11,8 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const project = join(here, '..', '..');
 const work = mkdtempSync(join(tmpdir(), 'paper-reader-e2e-'));
-const env = { ...process.env, SKIP_FOLLOWUP: '1' };
+// 시험 중 컬렉션 추천 같은 한 번 호출은 가짜 Claude로 (E2E_CLAUDE=1이면 실제 호출)
+const env = { ...process.env, SKIP_FOLLOWUP: '1', ...(process.env.E2E_CLAUDE === '1' ? {} : { PAPER_READER_FAKE_CLAUDE: '1' }) };
 
 const run = (name, script, args, extraEnv = {}) => {
   console.log(`\n=== ${name} ===`);

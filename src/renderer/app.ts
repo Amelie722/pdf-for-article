@@ -103,6 +103,44 @@ function showError(err: unknown) {
 
 window.addEventListener('app:zoom-changed', () => updateZoom());
 
+// ---- 쪽 번호: 지금 보는 쪽 / 전체 쪽, 숫자를 넣고 Enter로 이동 ----
+const pageInput = document.getElementById('page-input') as HTMLInputElement;
+const pageTotal = document.getElementById('page-total')!;
+let pageRaf = 0;
+function updatePage() {
+  pageRaf = 0;
+  const v = currentActive();
+  const total = v.pages.length;
+  pageTotal.textContent = `/ ${total || 1}`;
+  if (document.activeElement !== pageInput) pageInput.value = String(total ? v.currentPage() : 1);
+  pageInput.style.width = `${Math.max(2, String(total).length) + 1.6}ch`;
+}
+const schedulePage = () => {
+  if (!pageRaf) pageRaf = requestAnimationFrame(updatePage);
+};
+for (const v of [viewer, koViewer]) v.container.addEventListener('scroll', schedulePage, { passive: true });
+new MutationObserver(schedulePage).observe(document.body, { attributes: true, attributeFilter: ['data-split', 'data-view'] });
+bus.on('document:opened', () => setTimeout(schedulePage, 50));
+bus.on('translation:loaded', () => setTimeout(schedulePage, 50));
+pageInput.addEventListener('focus', () => pageInput.select());
+pageInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    const v = currentActive();
+    const n = Math.min(Math.max(1, parseInt(pageInput.value, 10) || 1), v.pages.length || 1);
+    v.scrollTo(n);
+    pageInput.blur();
+  } else if (e.key === 'Escape') {
+    pageInput.blur();
+  }
+});
+pageInput.addEventListener('blur', schedulePage);
+window.addEventListener('keydown', (e) => {
+  if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'g' && document.body.dataset.view === 'reader') {
+    e.preventDefault();
+    pageInput.focus();
+  }
+});
+
 function updateZoom() {
   zoomEl.textContent = `${Math.round(currentActive().scale * 100)}%`;
 }

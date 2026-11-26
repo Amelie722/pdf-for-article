@@ -19,6 +19,10 @@
       <button id="paper-chip" class="paper-chip" title="서지 정보·논문 모드 (Ctrl+I)" hidden></button>
     </div>
     <span class="spacer"></span>
+    <div class="reader-only tb-group page-nav" title="지금 보는 쪽 / 전체 쪽 (숫자를 넣고 Enter로 이동, Ctrl+G)">
+      <input id="page-input" inputmode="numeric" autocomplete="off" aria-label="쪽 번호" value="1">
+      <span id="page-total">/ 1</span>
+    </div>
     <div class="reader-only tb-group zoom">
       <button class="tb-icon" data-cmd="zoom-out" title="축소 (Ctrl+-)">−</button>
       <span id="zoom-label">100%</span>
@@ -163,6 +167,15 @@
       <h3 class="pd-title">서지 정보</h3>
       <p class="pd-sub"></p>
       <p class="pd-colls"></p>
+      <div class="pd-suggest" hidden>
+        <div class="pd-suggest-head">
+          <span class="pd-suggest-title">추천 컬렉션</span>
+          <small class="pd-suggest-status"></small>
+          <span class="spacer"></span>
+          <button type="button" data-act="suggest" title="Claude가 초록을 읽고 어울리는 컬렉션을 고릅니다 (구독 사용량 아주 조금)">초록으로 추천받기</button>
+        </div>
+        <ul class="pd-suggest-list"></ul>
+      </div>
       <label class="check"><input type="checkbox" name="isPaper"> 이 문서는 논문입니다 (논문 모드)</label>
       <div class="pd-grid">
         <label>DOI</label>

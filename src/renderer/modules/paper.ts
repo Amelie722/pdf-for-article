@@ -1,7 +1,7 @@
 // 논문 모드: 문서를 열면 논문인지 판정하고, 서지 확인·파일 이름 변경·논문 폴더 이동 창을 띄운다.
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import { formatAuthor, normalizePdfName, parseAuthor, shortAuthors, suggestFileName } from '../../shared/paper';
-import { INDEX_LABELS, type Author, type DocumentRecord, type IndexLabel, type PaperMeta, type PaperProbe, type PromptState } from '../../shared/types';
+import { extractAbstract, formatAuthor, normalizePdfName, parseAuthor, shortAuthors, suggestFileName } from '../../shared/paper';
+import { INDEX_LABELS, type Author, type Collection, type CollectionSuggestion, type DocumentRecord, type IndexLabel, type PaperMeta, type PaperProbe, type PromptState } from '../../shared/types';
 import { escapeHtml } from '../ui';
 import { largestText, rangeText } from '../pdftext';
 import type { RendererContext, RendererModule } from './types';
@@ -104,23 +104,121 @@ export const paperModule: RendererModule = {
       bus.emit('paper:changed', { docId: doc.id, paper });
     });
 
+    // ---- 컬렉션 추천 ----
+    const sugBox = dlg.querySelector<HTMLElement>('.pd-suggest')!;
+    const sugList = dlg.querySelector<HTMLElement>('.pd-suggest-list')!;
+    const sugStatus = dlg.querySelector<HTMLElement>('.pd-suggest-status')!;
+    const sugBtn = dlg.querySelector<HTMLButtonElement>('[data-act=suggest]')!;
+    const sugCache = new Map<string, CollectionSuggestion>();
+    let collList: Collection[] = [];
+    let memberOf = new Set<string>();
+    let curPdf: PDFDocumentProxy | null = null;
+
+    const pathName = (id: string): string => {
+      const names: string[] = [];
+      for (let c = collList.find((x) => x.id === id), g = 0; c && g < 20; c = c.parentId ? collList.find((x) => x.id === c!.parentId) : undefined, g++) names.unshift(c.name);
+      return names.join(' / ');
+    };
+    const renderColls = () => {
+      const names = [...memberOf].map(pathName).filter(Boolean);
+      dlg.querySelector('.pd-colls')!.textContent = `소속 컬렉션: ${names.length ? names.join(', ') : '없음'}`;
+    };
+    const renderSuggest = (sg: CollectionSuggestion) => {
+      sugStatus.textContent = sg.error ? sg.error : sg.picks.length || sg.newName ? '눌러서 넣기·빼기' : '어울리는 컬렉션을 찾지 못했습니다';
+      sugStatus.classList.toggle('err', !!sg.error);
+      const rows = sg.picks
+        .filter((pk) => collList.some((c) => c.id === pk.collectionId))
+        .map((pk) => {
+          const on = memberOf.has(pk.collectionId);
+          return `<li><button type="button" class="sug-chip${on ? ' on' : ''}" data-cid="${escapeHtml(pk.collectionId)}">${on ? '✓' : '+'} ${escapeHtml(pathName(pk.collectionId) || pk.name)}</button><span class="sug-reason">${escapeHtml(pk.reason)}</span></li>`;
+        });
+      if (sg.newName)
+        rows.push(`<li><button type="button" class="sug-chip new" data-new="${escapeHtml(sg.newName)}">+ 새 컬렉션 ‘${escapeHtml(sg.newName)}’ 만들어 넣기</button><span class="sug-reason">${escapeHtml(sg.newReason || '어울리는 기존 컬렉션이 없습니다')}</span></li>`);
+      sugList.innerHTML = rows.join('');
+    };
+    const runSuggest = async (docId: string) => {
+      if (!curPdf) return;
+      sugBtn.disabled = true;
+      sugList.innerHTML = '';
+      sugStatus.classList.remove('err');
+      sugStatus.textContent = 'Claude가 초록을 읽는 중…';
+      try {
+        const head = await rangeText(curPdf, 1, 2);
+        const { abstract, keywords } = extractAbstract(head);
+        const sg = await api.suggestCollections(docId, { title: f('title').value.trim(), abstract, keywords });
+        if (!sg.error) sugCache.set(docId, sg);
+        if (ctx.currentDoc()?.id === docId) renderSuggest(sg);
+      } catch (err) {
+        sugStatus.textContent = '추천을 받지 못했습니다.';
+        sugStatus.classList.add('err');
+        console.error('[paper] 컬렉션 추천 실패', err);
+      } finally {
+        sugBtn.disabled = false;
+      }
+    };
+    sugBtn.addEventListener('click', () => {
+      const doc = ctx.currentDoc();
+      if (doc) void runSuggest(doc.id);
+    });
+    sugList.addEventListener('click', async (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.sug-chip');
+      const doc = ctx.currentDoc();
+      if (!btn || !doc) return;
+      btn.disabled = true;
+      try {
+        if (btn.dataset.new) {
+          const c = await api.createCollection(btn.dataset.new, null);
+          await api.addToCollection(c.id, [doc.id]);
+          collList = await api.listCollections();
+          memberOf.add(c.id);
+          const sg = sugCache.get(doc.id);
+          const next: CollectionSuggestion = { picks: [{ collectionId: c.id, name: c.name, reason: sg?.newReason || '새로 만든 컬렉션' }], newName: '', newReason: '' };
+          sugCache.set(doc.id, next);
+          renderSuggest(next);
+        } else {
+          const cid = btn.dataset.cid!;
+          if (memberOf.has(cid)) {
+            await api.removeFromCollection(cid, [doc.id]);
+            memberOf.delete(cid);
+          } else {
+            await api.addToCollection(cid, [doc.id]);
+            memberOf.add(cid);
+          }
+          const sg = sugCache.get(doc.id);
+          if (sg) renderSuggest(sg);
+        }
+        renderColls();
+        bus.emit('library:changed', undefined);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
     const openDialog = async (auto: boolean) => {
       const doc = ctx.currentDoc();
       if (!doc || dialogOpen) return;
       const cur = paper ?? (await api.getPaper(doc.id));
       const [settings, lib, colls, lists] = await Promise.all([api.getSettings(), api.listLibrary(), api.listCollections(), api.listJournalLists()]);
       fillIndex(cur, lists.length);
-      const inColls = (lib.find((i) => i.doc.id === doc.id)?.collectionIds ?? [])
-        .map((id) => colls.find((c) => c.id === id)?.name)
-        .filter(Boolean);
-      dlg.querySelector('.pd-colls')!.textContent = `소속 컬렉션: ${inColls.length ? inColls.join(', ') : '없음 (라이브러리에서 우클릭 → 컬렉션에 추가)'}`;
+      collList = colls;
+      memberOf = new Set(lib.find((i) => i.doc.id === doc.id)?.collectionIds ?? []);
+      renderColls();
       dialogOpen = true;
+      // 컬렉션 추천: 새 논문이 아직 어느 컬렉션에도 없으면 자동으로, 아니면 버튼으로
+      sugBox.hidden = !(cur?.isPaper ?? true);
+      const cached = sugCache.get(doc.id);
+      if (cached) renderSuggest(cached);
+      else {
+        sugList.innerHTML = '';
+        sugStatus.textContent = '';
+        if (auto && !memberOf.size && cur?.isPaper) void runSuggest(doc.id);
+      }
       nameEdited = false;
       statusEl.textContent = '';
       dlg.querySelector('.pd-title')!.textContent = auto ? '논문으로 인식했습니다' : '서지 정보·파일 정리';
       dlg.querySelector('.pd-sub')!.textContent = auto
         ? cur?.source === 'crossref'
-          ? 'DOI로 Crossref에서 서지를 가져왔습니다. 맞는지 확인하고, 파일 정리 방법을 고르세요.'
+          ? 'Crossref에서 서지를 가져왔습니다. 맞는지 확인하고, 파일 정리 방법을 고르세요.'
           : 'PDF에서 서지를 추측했습니다. 틀린 부분을 고치고, 파일 정리 방법을 고르세요.'
         : `현재 파일: ${doc.path}`;
       f('isPaper').checked = cur?.isPaper ?? true;
@@ -196,6 +294,7 @@ export const paperModule: RendererModule = {
 
     // ---- 문서 열릴 때 판정 ----
     bus.on('document:opened', async ({ doc, pdf }) => {
+      curPdf = pdf;
       paper = await api.getPaper(doc.id);
       showChip();
       // Crossref에서 가져온 서지도 다시 보낸다: main이 PDF 제목과 안 맞으면(예전에 참고문헌 DOI를 잘못 잡은 경우) 다시 찾는다
