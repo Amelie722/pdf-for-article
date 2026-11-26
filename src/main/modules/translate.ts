@@ -45,7 +45,7 @@ const TRANSLATE_SYSTEM = `당신은 학술 논문 전문 번역가입니다. 영
 - 글머리 기호·특수 기호(▪, ➢, ✓ 등)는 •, -, → 처럼 흔한 비슷한 기호로 바꿔도 됩니다.`;
 
 /** 번역본 그리기 방식 버전. 바뀌면 예전에 만든 번역본을 저장된 번역으로 다시 그린다 (Claude 호출 없음) */
-const RENDER_VERSION = 2;
+const RENDER_VERSION = 3;
 
 /** 한 번에 보내는 양 */
 const MAX_SENTENCES = 60;
@@ -366,18 +366,29 @@ export const translateModule: MainModule = {
       const doneSet = new Set(db.all<{ page: number }>('SELECT page FROM translation_pages WHERE doc_id = ?', [docId]).map((x) => x.page));
       const pendingPages = r.status === 'done' ? [] : pages.filter((p) => !doneSet.has(p.page)).map((p) => p.page);
       const bytesOf = (buf: Buffer) => new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
+      // 번역문을 그린 블록 영역 (원문 글자가 흰 상자 밑에 남아 있어, 화면에서 선택되지 않게 가린다)
+      const translatedIds = new Set<string>();
+      for (const pr of db.all<{ result: string }>('SELECT result FROM translation_pages WHERE doc_id = ?', [docId])) Object.keys(JSON.parse(pr.result)).forEach((k) => translatedIds.add(k));
+      const covers = (JSON.parse(r.pages) as TPage[]).flatMap((tp) => {
+        const [vx0, vy0, vx1, vy1] = tp.view;
+        const W = vx1 - vx0;
+        const H = vy1 - vy0;
+        return tp.blocks
+          .filter((b) => !b.skip && b.sentences.some((s) => translatedIds.has(s.id)))
+          .map((b) => ({ page: tp.page, x: (b.x0 - 1 - vx0) / W, y: (vy1 - b.y1 - 1) / H, w: (b.x1 - b.x0 + 2) / W, h: (b.y1 - b.y0 + 2) / H }));
+      });
       // 아직 한 쪽도 안 끝났으면 원문을 그대로 보여 준다 (모든 쪽 '번역 대기')
       if (!doneSet.size) {
         const doc = getDocument(db, docId);
-        return { data: bytesOf(await readFile(doc.path)), links: [], outPath: '', pendingPages };
+        return { data: bytesOf(await readFile(doc.path)), links: [], outPath: '', pendingPages, covers: [] };
       }
       const ver = (JSON.parse(r.options || '{}') as { renderVersion?: number }).renderVersion ?? 1;
       if (r.out_path && existsSync(r.out_path) && ver === RENDER_VERSION) {
-        return { data: bytesOf(await readFile(r.out_path)), links: JSON.parse(r.links), outPath: r.out_path, pendingPages };
+        return { data: bytesOf(await readFile(r.out_path)), links: JSON.parse(r.links), outPath: r.out_path, pendingPages, covers };
       }
       // 번역본 파일이 지워졌거나 원본을 옮겼으면 저장된 번역으로 다시 만든다
       const made = await render(docId);
-      return { data: made.bytes, links: made.links, outPath: made.outPath, pendingPages };
+      return { data: made.bytes, links: made.links, outPath: made.outPath, pendingPages, covers };
     });
 
     handle(Channels.deleteTranslation, async (_e, docId: string) => {

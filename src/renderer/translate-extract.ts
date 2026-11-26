@@ -218,7 +218,8 @@ export async function extractForTranslation(
             if (gap > it.size * 0.15 && !/\s$/.test(prev.str) && !/^\s/.test(it.str)) chars.push({ ch: ' ', x: prev.x + prev.w, line: li });
           }
           const n = it.str.length;
-          for (let k = 0; k < n; k++) chars.push({ ch: it.str[k], x: it.x + (it.w * k) / n, line: li });
+          // 기호 글꼴 글머리표(사용자 정의 영역 문자·\uFFFD)는 번역에 보낼 때 •로 바꿔 둔다
+          for (let k = 0; k < n; k++) chars.push({ ch: /[\uE000-\uF8FF\uFFFD]/.test(it.str[k]) ? '•' : it.str[k], x: it.x + (it.w * k) / n, line: li });
         });
       });
       const text = chars.map((c) => c.ch).join('');

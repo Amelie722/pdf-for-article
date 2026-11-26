@@ -49,6 +49,12 @@ export class PdfViewer {
     this.pageListeners.push(fn);
   }
 
+  private textListeners: ((page: PageView) => void)[] = [];
+  /** 쪽의 글자 층이 만들어질 때마다 호출 */
+  onTextLayer(fn: (page: PageView) => void): void {
+    this.textListeners.push(fn);
+  }
+
   /** keepScroll: 같은 문서를 새로 고칠 때 보던 위치 유지 (번역본 갱신용) */
   async load(data: Uint8Array, keepScroll = false): Promise<PDFDocumentProxy> {
     // 새 문서를 먼저 읽고 쪽 크기를 구한 뒤에 기존 화면을 바꾼다 (번역본을 다시 불러올 때 깜빡임을 줄임)
@@ -189,6 +195,7 @@ export class PdfViewer {
       viewport: vp,
     });
     await textLayer.render();
+    for (const fn of this.textListeners) fn(p);
   }
 
   /**

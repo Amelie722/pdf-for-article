@@ -110,6 +110,23 @@ export const translateModule: RendererModule = {
       page.div.appendChild(d);
     };
     koViewer.onPageCreated(markPending);
+
+    /** 번역문으로 덮은 영역 안에 남아 있는 원문 글자는 화면엔 안 보이므로 선택·복사되지 않게 숨긴다 */
+    let covers: Array<{ page: number; x: number; y: number; w: number; h: number }> = [];
+    const hideCovered = (p: { index: number; div: HTMLDivElement; textLayer: HTMLDivElement }) => {
+      const mine = covers.filter((c) => c.page === p.index);
+      if (!mine.length) return;
+      const box = p.div.getBoundingClientRect();
+      for (const span of p.textLayer.querySelectorAll<HTMLElement>('span')) {
+        if (/[가-힣]/.test(span.textContent ?? '')) continue; // 그려 넣은 한글 줄
+        const r = span.getBoundingClientRect();
+        if (!r.width) continue;
+        const cx = (r.left + r.width / 2 - box.left) / box.width;
+        const cy = (r.top + r.height / 2 - box.top) / box.height;
+        if (mine.some((c) => cx >= c.x && cx <= c.x + c.w && cy >= c.y && cy <= c.y + c.h)) span.classList.add('covered-orig');
+      }
+    };
+    koViewer.onTextLayer(hideCovered);
     const refreshPendingMarks = () => koViewer.pages.forEach(markPending);
 
     let loading: Promise<void> | null = null;
@@ -126,6 +143,7 @@ export const translateModule: RendererModule = {
         const top = viewer.container.scrollTop;
         const left = viewer.container.scrollLeft;
         pending = new Set(t.pendingPages);
+        covers = t.covers ?? [];
         await koViewer.load(t.data, !first);
         koViewer.setScale(viewer.scale);
         loadedFor = docId;

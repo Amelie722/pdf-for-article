@@ -97,9 +97,13 @@ export async function renderTranslation(
     [/[“”„]/u, '"'],
     [/[‘’‚]/u, "'"],
   ];
+  // 기호 글꼴(Symbol·Wingdings)의 글머리표는 PDF에서 사용자 정의 영역(U+E000~F8FF) 문자나 \uFFFD(U+FFFD)로 나온다.
+  // 맑은 고딕에 \uFFFD가 있어서 그대로 그리면 깨진 글자처럼 보이므로 글머리표로 바꾼다.
+  const SYMBOL_BULLET = /[\uE000-\uF8FF\uFFFD\uFFFC]/u;
   const safeText = (s: string) =>
     Array.from(s)
       .map((ch) => {
+        if (SYMBOL_BULLET.test(ch)) return bullet;
         if (/\s/.test(ch) || has(ch)) return ch;
         const sub = SIMILAR.find(([re]) => re.test(ch))?.[1];
         return sub && has(sub) ? sub : '';

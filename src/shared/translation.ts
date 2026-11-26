@@ -93,6 +93,8 @@ export interface OpenedTranslation {
   outPath: string;
   /** 아직 번역하지 않은 쪽 (번역 중·멈춤일 때). 번역본 보기에서 흐리게 표시한다 */
   pendingPages: number[];
+  /** 번역문을 덮어 그린 영역 (쪽 번호, 쪽 대비 비율). 이 안의 원문 글자는 가려져 있어 선택되지 않게 한다 */
+  covers: Array<{ page: number; x: number; y: number; w: number; h: number }>;
 }
 
 export interface TranslateOptions {
