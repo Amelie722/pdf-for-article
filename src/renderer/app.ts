@@ -171,7 +171,7 @@ for (const v of [viewer, koViewer]) {
       }
       e.preventDefault();
       // 휠을 돌린 만큼 부드럽게 (마우스 아래 내용이 제자리에 있도록). 한 화면 갱신 안에 온 휠은 모아서 한 번에
-      const step = e.deltaMode === 1 ? 0.06 : 0.0022;
+      const step = e.deltaMode === 1 ? 0.04 : 0.0012; // 휠 한 칸(100) ≈ 12%
       wheelFactor *= Math.exp(-Math.max(-300, Math.min(300, e.deltaY)) * step);
       wheelAnchor = { v, x: e.clientX, y: e.clientY };
       if (wheelFrame) return;

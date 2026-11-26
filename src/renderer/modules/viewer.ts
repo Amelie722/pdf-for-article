@@ -15,7 +15,12 @@ export interface PageView {
   baseHeight: number;
   renderedScale: number | null;
   renderTask: RenderTask | null;
+  /** 글자 층은 배율과 무관(CSS 변수로 늘어남)이라 한 번만 만든다 */
+  textBuilt?: boolean;
 }
+
+/** 쪽 하나의 그림 크기 상한. 크게 확대해도 이 이상은 그리지 않는다 (느려짐·메모리 방지) */
+const MAX_CANVAS_PIXELS = 8_000_000;
 
 export class PdfViewer {
   pdf: PDFDocumentProxy | null = null;
@@ -113,11 +118,33 @@ export class PdfViewer {
     p.div.style.setProperty('--scale-factor', String(this.scale));
   }
 
+  private queue: PageView[] = [];
+  private working = false;
+
+  /** 보이는 쪽을 화면 가운데에 가까운 것부터 하나씩 그린다 (동시에 여러 장 그리면 서로 느려짐) */
   private renderVisible(): void {
     if (this.zooming) return;
-    for (const idx of this.visible) {
-      const p = this.pages[idx - 1];
-      if (p && p.renderedScale !== this.scale) void this.renderPage(p);
+    const c = this.container;
+    const mid = c.scrollTop + c.clientHeight / 2;
+    const dist = (p: PageView) => Math.abs(p.div.offsetTop + p.div.offsetHeight / 2 - mid);
+    this.queue = [...this.visible]
+      .map((i) => this.pages[i - 1])
+      .filter((p) => p && p.renderedScale !== this.scale)
+      .sort((a, b) => dist(a) - dist(b));
+    void this.pump();
+  }
+
+  private async pump(): Promise<void> {
+    if (this.working) return;
+    this.working = true;
+    try {
+      while (this.queue.length && !this.zooming) {
+        const p = this.queue.shift()!;
+        if (p.renderedScale === this.scale || !this.pages.includes(p)) continue;
+        await this.renderPage(p).catch((err) => console.error('[viewer] 그리기 실패', err));
+      }
+    } finally {
+      this.working = false;
     }
   }
 
@@ -128,7 +155,9 @@ export class PdfViewer {
     p.renderedScale = scale;
     const page: PDFPageProxy = await this.pdf.getPage(p.index);
     const vp = page.getViewport({ scale });
-    const dpr = window.devicePixelRatio || 1;
+    // 화면 배율(dpr)만큼 선명하게 그리되, 너무 크면 상한에 맞춰 줄인다
+    const dpr0 = window.devicePixelRatio || 1;
+    const dpr = Math.min(dpr0, Math.sqrt(MAX_CANVAS_PIXELS / (vp.width * vp.height)));
     const canvas = document.createElement('canvas');
     canvas.width = Math.floor(vp.width * dpr);
     canvas.height = Math.floor(vp.height * dpr);
@@ -151,6 +180,8 @@ export class PdfViewer {
     p.canvas = canvas;
     p.renderTask = null;
 
+    if (p.textBuilt) return;
+    p.textBuilt = true;
     p.textLayer.innerHTML = '';
     const textLayer = new pdfjsLib.TextLayer({
       textContentSource: page.streamTextContent(),
@@ -179,7 +210,15 @@ export class PdfViewer {
     const top = c.scrollTop + ay;
     const left = c.scrollLeft + ax;
     this.scale = clamped;
-    for (const p of this.pages) this.applySize(p);
+    this.queue = [];
+    for (const p of this.pages) {
+      if (p.renderTask) {
+        p.renderTask.cancel();
+        p.renderTask = null;
+        p.renderedScale = null;
+      }
+      this.applySize(p);
+    }
     // 기준점 아래 내용이 그대로 그 자리에 있도록 (위 여백 16px은 늘어나지 않음)
     c.scrollTop = Math.max(0, (top - 16) * k + 16 - ay);
     c.scrollLeft = Math.max(0, left * k - ax);
@@ -188,7 +227,7 @@ export class PdfViewer {
     this.renderTimer = setTimeout(() => {
       this.zooming = false;
       this.renderVisible();
-    }, 220);
+    }, 160);
   }
 
   private zooming = false;
