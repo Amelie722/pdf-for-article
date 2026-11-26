@@ -103,6 +103,13 @@ export interface LibraryItem {
   doc: DocumentRecord;
   paper: PaperMeta | null;
   collectionIds: string[];
+  /** 하이라이트·메모 개수 */
+  annotationCount: number;
+  noteCount: number;
+  /** 카드 미리보기: 최근 메모 우선, 없으면 하이라이트 (최대 3개) */
+  preview: Array<{ text: string; note: string; color: string; page: number }>;
+  /** 검색용: 이 문서의 하이라이트 원문과 메모 전체 */
+  annotationText: string;
 }
 
 /** Claude 연결 방식: Claude Code(사용자 구독) 또는 API 키 */
@@ -185,6 +192,8 @@ export interface Api {
   deleteCollection(id: string): Promise<void>;
   addToCollection(collectionId: string, docIds: string[]): Promise<void>;
   removeFromCollection(collectionId: string, docIds: string[]): Promise<void>;
+  /** 탐색기에서 파일 위치 열기 */
+  revealDocument(docId: string): Promise<void>;
 
   // 설정
   getSettings(): Promise<AppSettings>;
@@ -229,6 +238,7 @@ export const Channels = {
   deleteCollection: 'library:delete-collection',
   addToCollection: 'library:add-to-collection',
   removeFromCollection: 'library:remove-from-collection',
+  revealDocument: 'library:reveal',
   getSettings: 'settings:get',
   setClaudeModel: 'settings:set-model',
   setClaudeProvider: 'settings:set-provider',

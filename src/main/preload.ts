@@ -29,6 +29,7 @@ const api: Api = {
   deleteCollection: (id) => ipcRenderer.invoke(Channels.deleteCollection, id),
   addToCollection: (collectionId, docIds) => ipcRenderer.invoke(Channels.addToCollection, collectionId, docIds),
   removeFromCollection: (collectionId, docIds) => ipcRenderer.invoke(Channels.removeFromCollection, collectionId, docIds),
+  revealDocument: (docId) => ipcRenderer.invoke(Channels.revealDocument, docId),
   getSettings: () => ipcRenderer.invoke(Channels.getSettings),
   setClaudeModel: (model) => ipcRenderer.invoke(Channels.setClaudeModel, model),
   setClaudeProvider: (provider) => ipcRenderer.invoke(Channels.setClaudeProvider, provider),

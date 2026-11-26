@@ -77,7 +77,11 @@ export const paperModule: RendererModule = {
       const doc = ctx.currentDoc();
       if (!doc || dialogOpen) return;
       const cur = paper ?? (await api.getPaper(doc.id));
-      const settings = await api.getSettings();
+      const [settings, lib, colls] = await Promise.all([api.getSettings(), api.listLibrary(), api.listCollections()]);
+      const inColls = (lib.find((i) => i.doc.id === doc.id)?.collectionIds ?? [])
+        .map((id) => colls.find((c) => c.id === id)?.name)
+        .filter(Boolean);
+      dlg.querySelector('.pd-colls')!.textContent = `소속 컬렉션: ${inColls.length ? inColls.join(', ') : '없음 (라이브러리에서 우클릭 → 컬렉션에 추가)'}`;
       dialogOpen = true;
       nameEdited = false;
       statusEl.textContent = '';

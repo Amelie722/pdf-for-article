@@ -47,6 +47,9 @@
           <span id="lib-count" class="badge"></span>
           <button id="lib-unlink" hidden title="선택한 논문을 이 컬렉션에서 빼기 (Delete)">컬렉션에서 빼기</button>
           <span class="spacer"></span>
+          <span class="view-toggle" title="보기 방식">
+            <button data-view-mode="list">☰ 목록</button><button data-view-mode="cards">▦ 카드</button>
+          </span>
           <label class="check"><input type="checkbox" id="lib-papers-only"> 논문만</label>
           <input id="lib-search" type="search" placeholder="검색 (저자, 제목, 학술지, 파일명)">
           <button data-cmd="open" class="primary">PDF 열기</button>
@@ -65,7 +68,8 @@
             <tbody></tbody>
           </table>
         </div>
-        <p class="lib-hint">더블클릭: 열기 · 왼쪽 컬렉션으로 끌어다 놓기: 분류 (Ctrl·Shift로 여러 개 선택) · PDF 파일을 창에 끌어다 놓으면 열립니다</p>
+        <div id="lib-cards" class="lib-cards" hidden></div>
+        <p class="lib-hint">더블클릭: 열기 · 우클릭: 컬렉션에 추가·빼기 · 왼쪽 컬렉션으로 끌어다 놓기: 분류 (Ctrl·Shift로 여러 개 선택) · 검색은 메모·하이라이트 내용까지</p>
       </div>
     </section>
 
@@ -101,6 +105,7 @@
   </main>
 
   <div id="selection-toolbar" class="selection-toolbar" hidden></div>
+  <ul id="ctx-menu" class="ctx-menu" hidden></ul>
 
   <dialog id="note-dialog">
     <form method="dialog">
@@ -129,6 +134,7 @@
     <form method="dialog">
       <h3 class="pd-title">서지 정보</h3>
       <p class="pd-sub"></p>
+      <p class="pd-colls"></p>
       <label class="check"><input type="checkbox" name="isPaper"> 이 문서는 논문입니다 (논문 모드)</label>
       <div class="pd-grid">
         <label>DOI</label>

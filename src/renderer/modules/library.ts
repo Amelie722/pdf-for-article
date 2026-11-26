@@ -1,11 +1,14 @@
-// 라이브러리 (홈 화면): 왼쪽 컬렉션 트리, 가운데 논문 표. 정렬·검색·끌어다 분류·더블클릭으로 열기.
+// 라이브러리 (홈 화면): 왼쪽 컬렉션 트리, 가운데 논문 목록(표) 또는 카드.
+// 정렬·검색(메모·하이라이트 포함)·끌어다 분류·우클릭 메뉴·더블클릭으로 열기.
 import { formatAuthor, shortAuthors } from '../../shared/paper';
 import type { Collection, LibraryItem } from '../../shared/types';
 import { askText, escapeHtml } from '../ui';
 import type { RendererContext, RendererModule } from './types';
 
 type SortKey = 'author' | 'year' | 'title' | 'journal' | 'added';
+type ViewMode = 'list' | 'cards';
 const DRAG_TYPE = 'application/x-paper-ids';
+const VIEW_KEY = 'library.view';
 
 interface Row {
   item: LibraryItem;
@@ -33,13 +36,17 @@ export const libraryModule: RendererModule = {
   setup(ctx: RendererContext) {
     const { api, bus } = ctx;
     const treeEl = document.getElementById('lib-tree')!;
+    const tableWrap = document.querySelector<HTMLElement>('.lib-table-wrap')!;
     const tbody = document.querySelector<HTMLElement>('#lib-table tbody')!;
     const thead = document.querySelector<HTMLElement>('#lib-table thead')!;
+    const cardsEl = document.getElementById('lib-cards')!;
     const titleEl = document.getElementById('lib-title')!;
     const countEl = document.getElementById('lib-count')!;
     const searchEl = document.getElementById('lib-search') as HTMLInputElement;
     const papersOnlyEl = document.getElementById('lib-papers-only') as HTMLInputElement;
     const unlinkBtn = document.getElementById('lib-unlink') as HTMLButtonElement;
+    const menu = document.getElementById('ctx-menu')!;
+    const viewBtns = document.querySelectorAll<HTMLButtonElement>('[data-view-mode]');
 
     let items: LibraryItem[] = [];
     let collections: Collection[] = [];
@@ -48,8 +55,10 @@ export const libraryModule: RendererModule = {
     let selected = new Set<string>();
     let anchor: string | null = null;
     let visible: Row[] = [];
+    let view: ViewMode = localStorage.getItem(VIEW_KEY) === 'cards' ? 'cards' : 'list';
 
     const isCollection = (id: string) => collections.some((c) => c.id === id);
+    const collName = (id: string) => collections.find((c) => c.id === id)?.name ?? '';
 
     // ---- 트리 ----
     const renderTree = () => {
@@ -67,8 +76,8 @@ export const libraryModule: RendererModule = {
         branch(null).replace(/^<ul>|<\/ul>$/g, '');
     };
 
-    // ---- 표 ----
-    const renderTable = () => {
+    // ---- 목록·카드 ----
+    const computeRows = () => {
       const q = searchEl.value.trim().toLowerCase();
       let rows = items
         .filter((i) => node === 'all' || (node === 'unfiled' ? !i.collectionIds.length : i.collectionIds.includes(node)))
@@ -76,7 +85,7 @@ export const libraryModule: RendererModule = {
         .map(toRow);
       if (q) {
         rows = rows.filter((r) =>
-          [r.title, r.journal, r.item.doc.fileName, r.year, ...(r.item.paper?.authors.map(formatAuthor) ?? [])]
+          [r.title, r.journal, r.item.doc.fileName, r.year, r.item.annotationText, ...(r.item.paper?.authors.map(formatAuthor) ?? [])]
             .join(' ')
             .toLowerCase()
             .includes(q),
@@ -90,22 +99,19 @@ export const libraryModule: RendererModule = {
         if (va && !vb) return -1;
         return va.localeCompare(vb, 'ko', { numeric: true }) * dir;
       });
-      visible = rows;
+      return rows;
+    };
 
+    const emptyText = () =>
+      items.length ? '조건에 맞는 문서가 없습니다.' : '아직 연 PDF가 없습니다. PDF를 창에 끌어다 놓거나 "PDF 열기"를 누르세요.';
+
+    const renderList = (rows: Row[]) => {
       thead.querySelectorAll<HTMLElement>('th').forEach((th) => {
-        th.classList.toggle('asc', th.dataset.sort === key && dir === 1);
-        th.classList.toggle('desc', th.dataset.sort === key && dir === -1);
+        th.classList.toggle('asc', th.dataset.sort === sort.key && sort.dir === 1);
+        th.classList.toggle('desc', th.dataset.sort === sort.key && sort.dir === -1);
       });
-      const nodeName =
-        node === 'all' ? '전체' : node === 'unfiled' ? '미분류' : (collections.find((c) => c.id === node)?.name ?? '전체');
-      titleEl.textContent = nodeName;
-      countEl.textContent = `${rows.length}개`;
-      unlinkBtn.hidden = !(isCollection(node) && selected.size);
-
       if (!rows.length) {
-        tbody.innerHTML = `<tr><td class="empty" colspan="5">${
-          items.length ? '조건에 맞는 문서가 없습니다.' : '아직 연 PDF가 없습니다. PDF를 창에 끌어다 놓거나 "PDF 열기"를 누르세요.'
-        }</td></tr>`;
+        tbody.innerHTML = `<tr><td class="empty" colspan="5">${emptyText()}</td></tr>`;
         return;
       }
       tbody.innerHTML = rows
@@ -123,15 +129,63 @@ export const libraryModule: RendererModule = {
         .join('');
     };
 
-    /** 선택 표시만 바꾼다 (행을 다시 만들면 더블클릭이 끊긴다) */
+    const renderCards = (rows: Row[]) => {
+      if (!rows.length) {
+        cardsEl.innerHTML = `<p class="empty">${emptyText()}</p>`;
+        return;
+      }
+      cardsEl.innerHTML = rows
+        .map((r) => {
+          const it = r.item;
+          const id = it.doc.id;
+          const byline = [r.author, r.year && `(${r.year})`].filter(Boolean).join(' ');
+          const tags = it.collectionIds
+            .map(collName)
+            .filter(Boolean)
+            .map((n) => `<span class="coll-tag">${escapeHtml(n)}</span>`)
+            .join('');
+          const preview = it.preview
+            .map(
+              (p) => `<li style="--c:${p.color}" class="${p.note ? 'is-note' : ''}">
+                <span class="pv-text">${p.note ? `✎ ${escapeHtml(p.note)}` : `“${escapeHtml(p.text)}”`}</span></li>`,
+            )
+            .join('');
+          return `<article class="paper-card${selected.has(id) ? ' selected' : ''}" draggable="true" data-id="${id}" title="${escapeHtml(it.doc.path)}">
+            <h3>${it.paper?.isPaper ? '' : '<span class="tag-doc">PDF</span>'}${escapeHtml(r.title)}</h3>
+            ${byline ? `<p class="byline">${escapeHtml(byline)}</p>` : ''}
+            ${r.journal ? `<p class="journal">${escapeHtml(r.journal)}</p>` : ''}
+            ${tags ? `<div class="coll-tags">${tags}</div>` : ''}
+            <p class="ann-count">하이라이트 ${it.annotationCount - it.noteCount} · 메모 ${it.noteCount}</p>
+            ${preview ? `<ul class="preview">${preview}</ul>` : '<p class="preview-empty">아직 하이라이트·메모가 없습니다.</p>'}
+          </article>`;
+        })
+        .join('');
+    };
+
+    const renderMain = () => {
+      visible = computeRows();
+      titleEl.textContent =
+        node === 'all' ? '전체' : node === 'unfiled' ? '미분류' : (collName(node) || '전체');
+      countEl.textContent = `${visible.length}개`;
+      unlinkBtn.hidden = !(isCollection(node) && selected.size);
+      tableWrap.hidden = view !== 'list';
+      cardsEl.hidden = view !== 'cards';
+      viewBtns.forEach((b) => b.classList.toggle('active', b.dataset.viewMode === view));
+      if (view === 'list') renderList(visible);
+      else renderCards(visible);
+    };
+
+    /** 선택 표시만 바꾼다 (요소를 다시 만들면 더블클릭이 끊긴다) */
     const updateSelection = () => {
-      tbody.querySelectorAll<HTMLElement>('tr[data-id]').forEach((tr) => tr.classList.toggle('selected', selected.has(tr.dataset.id!)));
+      document.querySelectorAll<HTMLElement>('#lib-table tr[data-id], #lib-cards [data-id]').forEach((el) =>
+        el.classList.toggle('selected', selected.has(el.dataset.id!)),
+      );
       unlinkBtn.hidden = !(isCollection(node) && selected.size);
     };
 
     const render = () => {
       renderTree();
-      renderTable();
+      renderMain();
     };
 
     const reload = async () => {
@@ -142,36 +196,26 @@ export const libraryModule: RendererModule = {
       render();
     };
 
-    // ---- 표 조작 ----
+    // ---- 보기·정렬·검색 ----
+    viewBtns.forEach((b) =>
+      b.addEventListener('click', () => {
+        view = b.dataset.viewMode as ViewMode;
+        localStorage.setItem(VIEW_KEY, view);
+        renderMain();
+      }),
+    );
     thead.addEventListener('click', (e) => {
       const key = (e.target as HTMLElement).closest<HTMLElement>('th')?.dataset.sort as SortKey | undefined;
       if (!key) return;
       sort = sort.key === key ? { key, dir: sort.dir === 1 ? -1 : 1 } : { key, dir: key === 'added' || key === 'year' ? -1 : 1 };
-      renderTable();
+      renderMain();
     });
-    searchEl.addEventListener('input', renderTable);
-    papersOnlyEl.addEventListener('change', renderTable);
+    searchEl.addEventListener('input', renderMain);
+    papersOnlyEl.addEventListener('change', renderMain);
 
-    tbody.addEventListener('click', (e) => {
-      const id = (e.target as HTMLElement).closest<HTMLElement>('tr[data-id]')?.dataset.id;
-      if (!id) return;
-      if (e.shiftKey && anchor) {
-        const ids = visible.map((r) => r.item.doc.id);
-        const [a, b] = [ids.indexOf(anchor), ids.indexOf(id)].sort((x, y) => x - y);
-        selected = new Set(ids.slice(a, b + 1));
-      } else if (e.ctrlKey || e.metaKey) {
-        if (selected.has(id)) selected.delete(id);
-        else selected.add(id);
-        anchor = id;
-      } else {
-        selected = new Set([id]);
-        anchor = id;
-      }
-      updateSelection();
-    });
-
-    tbody.addEventListener('dblclick', async (e) => {
-      const id = (e.target as HTMLElement).closest<HTMLElement>('tr[data-id]')?.dataset.id;
+    // ---- 목록·카드 공통 조작 ----
+    const idOf = (e: Event) => (e.target as HTMLElement).closest<HTMLElement>('[data-id]')?.dataset.id;
+    const openItem = async (id: string) => {
       const item = items.find((i) => i.doc.id === id);
       if (!item) return;
       try {
@@ -179,19 +223,53 @@ export const libraryModule: RendererModule = {
       } catch {
         alert(`파일을 찾을 수 없습니다.\n${item.doc.path}\n\n파일을 옮겼다면 새 위치에서 한 번 열어 주세요. 하이라이트·서지는 그대로 연결됩니다.`);
       }
-    });
+    };
 
-    tbody.addEventListener('dragstart', (e) => {
-      const id = (e.target as HTMLElement).closest<HTMLElement>('tr[data-id]')?.dataset.id;
-      if (!id) return;
-      if (!selected.has(id)) {
-        selected = new Set([id]);
-        anchor = id;
+    for (const container of [tbody, cardsEl]) {
+      container.addEventListener('click', (e) => {
+        const id = idOf(e);
+        if (!id) return;
+        if (e.shiftKey && anchor) {
+          const ids = visible.map((r) => r.item.doc.id);
+          const [a, b] = [ids.indexOf(anchor), ids.indexOf(id)].sort((x, y) => x - y);
+          selected = new Set(ids.slice(a, b + 1));
+        } else if (e.ctrlKey || e.metaKey) {
+          if (selected.has(id)) selected.delete(id);
+          else selected.add(id);
+          anchor = id;
+        } else {
+          selected = new Set([id]);
+          anchor = id;
+        }
         updateSelection();
-      }
-      e.dataTransfer!.setData(DRAG_TYPE, JSON.stringify([...selected]));
-      e.dataTransfer!.effectAllowed = 'copy';
-    });
+      });
+      container.addEventListener('dblclick', (e) => {
+        const id = idOf(e);
+        if (id) void openItem(id);
+      });
+      container.addEventListener('dragstart', (e) => {
+        const id = idOf(e);
+        if (!id) return;
+        if (!selected.has(id)) {
+          selected = new Set([id]);
+          anchor = id;
+          updateSelection();
+        }
+        e.dataTransfer!.setData(DRAG_TYPE, JSON.stringify([...selected]));
+        e.dataTransfer!.effectAllowed = 'copy';
+      });
+      container.addEventListener('contextmenu', (e) => {
+        const id = idOf(e);
+        if (!id) return;
+        e.preventDefault();
+        if (!selected.has(id)) {
+          selected = new Set([id]);
+          anchor = id;
+          updateSelection();
+        }
+        showMenu(e.clientX, e.clientY);
+      });
+    }
 
     const unlink = async () => {
       if (!isCollection(node) || !selected.size) return;
@@ -201,12 +279,78 @@ export const libraryModule: RendererModule = {
     };
     unlinkBtn.addEventListener('click', unlink);
     document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') hideMenu();
       if (document.body.dataset.view !== 'home' || document.querySelector('dialog[open]')) return;
       if (e.key === 'Delete' && e.target === document.body) void unlink();
       if (e.key === 'a' && e.ctrlKey && e.target === document.body) {
         e.preventDefault();
         selected = new Set(visible.map((r) => r.item.doc.id));
         updateSelection();
+      }
+    });
+
+    // ---- 우클릭 메뉴 ----
+    const hideMenu = () => (menu.hidden = true);
+    const showMenu = (x: number, y: number) => {
+      const ids = [...selected];
+      const sel = items.filter((i) => ids.includes(i.doc.id));
+      const depth = (c: Collection): number => (c.parentId ? 1 + depth(collections.find((p) => p.id === c.parentId)!) : 0);
+      const ordered: Collection[] = [];
+      const walk = (parentId: string | null) =>
+        collections.filter((c) => c.parentId === parentId).forEach((c) => (ordered.push(c), walk(c.id)));
+      walk(null);
+      const collItems = ordered
+        .map((c) => {
+          const inAll = sel.every((i) => i.collectionIds.includes(c.id));
+          const inSome = !inAll && sel.some((i) => i.collectionIds.includes(c.id));
+          return `<li data-menu="toggle" data-coll-id="${c.id}" data-in="${inAll ? 1 : 0}" style="padding-left:${10 + depth(c) * 14}px">
+            <span class="chk">${inAll ? '☑' : inSome ? '▣' : '☐'}</span>${escapeHtml(c.name)}</li>`;
+        })
+        .join('');
+      menu.innerHTML = `
+        <li data-menu="open">${ids.length > 1 ? `열기 (첫 번째)` : '열기'}</li>
+        <li class="sep"></li>
+        <li class="has-sub">컬렉션에 추가 ▸
+          <ul class="submenu">${collItems || '<li class="disabled">컬렉션이 없습니다</li>'}
+            <li class="sep"></li><li data-menu="new">＋ 새 컬렉션 만들어 넣기…</li></ul>
+        </li>
+        ${isCollection(node) ? `<li data-menu="unlink">"${escapeHtml(collName(node))}"에서 빼기</li>` : ''}
+        ${ids.length === 1 ? '<li class="sep"></li><li data-menu="reveal">파일 위치 보기</li>' : ''}`;
+      menu.hidden = false;
+      const { innerWidth: w, innerHeight: h } = window;
+      menu.style.left = `${Math.min(x, w - menu.offsetWidth - 8)}px`;
+      menu.style.top = `${Math.min(y, h - menu.offsetHeight - 8)}px`;
+      menu.classList.toggle('flip', x + menu.offsetWidth + 240 > w);
+    };
+    document.addEventListener('mousedown', (e) => {
+      if (!menu.hidden && !menu.contains(e.target as Node)) hideMenu();
+    });
+    menu.addEventListener('click', async (e) => {
+      const li = (e.target as HTMLElement).closest<HTMLElement>('[data-menu]');
+      if (!li) return;
+      const ids = [...selected];
+      const act = li.dataset.menu;
+      if (act === 'toggle') {
+        // 체크 표시만 바꾸고 메뉴는 열어 둔다 (여러 컬렉션을 연달아 고를 수 있게)
+        const cid = li.dataset.collId!;
+        if (li.dataset.in === '1') await api.removeFromCollection(cid, ids);
+        else await api.addToCollection(cid, ids);
+        const rect = menu.getBoundingClientRect();
+        await reload();
+        showMenu(rect.left, rect.top);
+        return;
+      }
+      hideMenu();
+      if (act === 'open' && ids[0]) await openItem(ids[0]);
+      else if (act === 'unlink') await unlink();
+      else if (act === 'new') {
+        const name = await askText({ title: '새 컬렉션 이름', placeholder: '예: 학위논문 선행연구' });
+        if (!name) return;
+        const c = await api.createCollection(name, null);
+        await api.addToCollection(c.id, ids);
+        await reload();
+      } else if (act === 'reveal') {
+        await api.revealDocument(ids[0]);
       }
     });
 

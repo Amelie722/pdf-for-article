@@ -1,7 +1,8 @@
 // 라이브러리 모듈: 문서 + 서지 목록, 컬렉션(폴더 트리) 관리.
+import { shell } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { Channels, Collection, LibraryItem } from '../../shared/types';
-import { DocRow, toRecord } from './documents';
+import { DocRow, getDocument, toRecord } from './documents';
 import { getPaper } from './paper';
 import type { MainModule } from './types';
 
@@ -23,11 +24,29 @@ export const libraryModule: MainModule = {
         if (!memberships.has(r.doc_id)) memberships.set(r.doc_id, []);
         memberships.get(r.doc_id)!.push(r.collection_id);
       }
-      return db.all<DocRow>('SELECT * FROM documents ORDER BY added_at DESC').map((r) => ({
-        doc: toRecord(r),
-        paper: getPaper(db, r.id),
-        collectionIds: memberships.get(r.id) ?? [],
-      }));
+      type AnnRow = { doc_id: string; text: string; note: string; color: string; page: number };
+      const anns = new Map<string, AnnRow[]>();
+      // 최근에 고친 것부터
+      for (const a of db.all<AnnRow>('SELECT doc_id, text, note, color, page FROM annotations ORDER BY updated_at DESC')) {
+        if (!anns.has(a.doc_id)) anns.set(a.doc_id, []);
+        anns.get(a.doc_id)!.push(a);
+      }
+      return db.all<DocRow>('SELECT * FROM documents ORDER BY added_at DESC').map((r) => {
+        const list = anns.get(r.id) ?? [];
+        const notes = list.filter((a) => a.note);
+        const preview = [...notes, ...list.filter((a) => !a.note)]
+          .slice(0, 3)
+          .map((a) => ({ text: a.text, note: a.note, color: a.color, page: a.page }));
+        return {
+          doc: toRecord(r),
+          paper: getPaper(db, r.id),
+          collectionIds: memberships.get(r.id) ?? [],
+          annotationCount: list.length,
+          noteCount: notes.length,
+          preview,
+          annotationText: list.map((a) => `${a.text} ${a.note}`).join(' '),
+        };
+      });
     });
 
     handle(Channels.listCollections, () =>
@@ -61,6 +80,10 @@ export const libraryModule: MainModule = {
       for (const docId of docIds) {
         db.run('INSERT OR IGNORE INTO collection_items (collection_id, doc_id, added_at) VALUES (?, ?, ?)', [collectionId, docId, now]);
       }
+    });
+
+    handle(Channels.revealDocument, (_e, docId: string) => {
+      shell.showItemInFolder(getDocument(db, docId).path);
     });
 
     handle(Channels.removeFromCollection, (_e, collectionId: string, docIds: string[]) => {
