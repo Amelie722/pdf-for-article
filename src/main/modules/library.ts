@@ -27,7 +27,13 @@ export const libraryModule: MainModule = {
       type AnnRow = { doc_id: string; text: string; note: string; color: string; page: number };
       const anns = new Map<string, AnnRow[]>();
       // 최근에 고친 것부터
-      for (const a of db.all<AnnRow>('SELECT doc_id, text, note, color, page FROM annotations ORDER BY updated_at DESC')) {
+      // 원문·번역에 함께 만든 주석(연결 묶음)은 한 번만 센다: 번역본 쪽 짝은 빼고, 짝 없는 번역본 주석만 넣는다
+      for (const a of db.all<AnnRow>(
+        `SELECT doc_id, text, note, color, page FROM annotations a
+         WHERE side <> 'ko' OR link_id IS NULL
+            OR NOT EXISTS (SELECT 1 FROM annotations b WHERE b.link_id = a.link_id AND b.side <> 'ko')
+         ORDER BY updated_at DESC`,
+      )) {
         if (!anns.has(a.doc_id)) anns.set(a.doc_id, []);
         anns.get(a.doc_id)!.push(a);
       }
