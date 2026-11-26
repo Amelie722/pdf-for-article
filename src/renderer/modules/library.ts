@@ -5,7 +5,7 @@ import type { Collection, LibraryItem } from '../../shared/types';
 import { askText, escapeHtml } from '../ui';
 import type { RendererContext, RendererModule } from './types';
 
-type SortKey = 'author' | 'year' | 'title' | 'journal' | 'added';
+type SortKey = 'author' | 'year' | 'title' | 'journal' | 'added' | 'index';
 type ViewMode = 'list' | 'cards';
 const DRAG_TYPE = 'application/x-paper-ids';
 const VIEW_KEY = 'library.view';
@@ -17,6 +17,7 @@ interface Row {
   title: string;
   journal: string;
   added: string;
+  index: string;
 }
 
 const toRow = (item: LibraryItem): Row => {
@@ -28,7 +29,24 @@ const toRow = (item: LibraryItem): Row => {
     title: p?.title || item.doc.fileName.replace(/\.pdf$/i, ''),
     journal: p?.journal ?? '',
     added: item.doc.addedAt,
+    index: p?.isPaper ? p.indexing.join(', ') : '',
   };
+};
+
+/** 등재 표시: 없으면 '확인 필요' */
+const indexHtml = (it: LibraryItem) => {
+  const p = it.paper;
+  if (!p?.isPaper) return '';
+  if (!p.indexing.length) return '<span class="idx-badge need" title="설정 › 학술지 등재 목록을 가져오거나 서지 창에서 직접 지정">확인 필요</span>';
+  return p.indexing.map((l) => `<span class="idx-badge${/KCI/.test(l) ? ' kci' : /SCOPUS/.test(l) ? ' scopus' : l === 'DOAJ' ? ' doaj' : ''}">${escapeHtml(l)}</span>`).join('');
+};
+const INDEX_GROUPS: Record<string, (l: string[]) => boolean> = {
+  wos: (l) => l.some((x) => ['SSCI', 'SCIE', 'A&HCI'].includes(x)),
+  ESCI: (l) => l.includes('ESCI'),
+  SCOPUS: (l) => l.includes('SCOPUS'),
+  kci: (l) => l.some((x) => x.startsWith('KCI')),
+  DOAJ: (l) => l.includes('DOAJ'),
+  none: (l) => !l.length,
 };
 
 export const libraryModule: RendererModule = {
@@ -44,6 +62,7 @@ export const libraryModule: RendererModule = {
     const countEl = document.getElementById('lib-count')!;
     const searchEl = document.getElementById('lib-search') as HTMLInputElement;
     const papersOnlyEl = document.getElementById('lib-papers-only') as HTMLInputElement;
+    const indexFilterEl = document.getElementById('lib-index-filter') as HTMLSelectElement;
     const unlinkBtn = document.getElementById('lib-unlink') as HTMLButtonElement;
     const menu = document.getElementById('ctx-menu')!;
     const viewBtns = document.querySelectorAll<HTMLButtonElement>('[data-view-mode]');
@@ -82,6 +101,7 @@ export const libraryModule: RendererModule = {
       let rows = items
         .filter((i) => node === 'all' || (node === 'unfiled' ? !i.collectionIds.length : i.collectionIds.includes(node)))
         .filter((i) => !papersOnlyEl.checked || i.paper?.isPaper)
+        .filter((i) => !indexFilterEl.value || (!!i.paper?.isPaper && INDEX_GROUPS[indexFilterEl.value](i.paper.indexing)))
         .map(toRow);
       if (q) {
         rows = rows.filter((r) =>
@@ -111,7 +131,7 @@ export const libraryModule: RendererModule = {
         th.classList.toggle('desc', th.dataset.sort === sort.key && sort.dir === -1);
       });
       if (!rows.length) {
-        tbody.innerHTML = `<tr><td class="empty" colspan="5">${emptyText()}</td></tr>`;
+        tbody.innerHTML = `<tr><td class="empty" colspan="6">${emptyText()}</td></tr>`;
         return;
       }
       tbody.innerHTML = rows
@@ -123,6 +143,7 @@ export const libraryModule: RendererModule = {
             <td>${escapeHtml(r.year)}</td>
             <td class="title">${tag}${escapeHtml(r.title)}</td>
             <td>${escapeHtml(r.journal)}</td>
+            <td class="idx-cell">${indexHtml(r.item)}</td>
             <td>${new Date(r.added).toLocaleDateString('ko-KR')}</td>
           </tr>`;
         })
@@ -154,6 +175,7 @@ export const libraryModule: RendererModule = {
             <h3>${it.paper?.isPaper ? '' : '<span class="tag-doc">PDF</span>'}${escapeHtml(r.title)}</h3>
             ${byline ? `<p class="byline">${escapeHtml(byline)}</p>` : ''}
             ${r.journal ? `<p class="journal">${escapeHtml(r.journal)}</p>` : ''}
+            ${it.paper?.isPaper ? `<div class="idx-badges">${indexHtml(it)}</div>` : ''}
             ${tags ? `<div class="coll-tags">${tags}</div>` : ''}
             <p class="ann-count">하이라이트 ${it.annotationCount - it.noteCount} · 메모 ${it.noteCount}</p>
             ${preview ? `<ul class="preview">${preview}</ul>` : '<p class="preview-empty">아직 하이라이트·메모가 없습니다.</p>'}
@@ -212,6 +234,7 @@ export const libraryModule: RendererModule = {
     });
     searchEl.addEventListener('input', renderMain);
     papersOnlyEl.addEventListener('change', renderMain);
+    indexFilterEl.addEventListener('change', renderMain);
 
     // ---- 목록·카드 공통 조작 ----
     const idOf = (e: Event) => (e.target as HTMLElement).closest<HTMLElement>('[data-id]')?.dataset.id;

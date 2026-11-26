@@ -83,7 +83,28 @@ export async function renderTranslation(
   if (!fontPath) throw new Error('한글 글꼴을 찾지 못했습니다 (맑은 고딕).');
   const doc = await PDFDocument.load(original, { ignoreEncryption: true });
   doc.registerFontkit(fontkit);
-  const font = await doc.embedFont(readFileSync(fontPath), { subset: true });
+  const fontBytes = readFileSync(fontPath);
+  const font = await doc.embedFont(fontBytes, { subset: true });
+  // 글꼴에 없는 기호(특수 글머리표 등)는 비슷한 기호로 바꿔 깨지지 않게 한다
+  const fk = fontkit.create(fontBytes) as unknown as { hasGlyphForCodePoint(cp: number): boolean };
+  const has = (ch: string) => fk.hasGlyphForCodePoint(ch.codePointAt(0)!);
+  const bullet = ['•', '·', '-'].find(has) ?? '-';
+  const SIMILAR: Array<[RegExp, string]> = [
+    [/[▪■●◆◇◼◾▫□○◦⚫⚪⦁∙❖➢➤►▶▸▹➔➜✦✧★☆]/u, bullet],
+    [/[✓✔☑]/u, '√'],
+    [/[✗✘☒]/u, '×'],
+    [/[‐‑‒–—―]/u, '-'],
+    [/[“”„]/u, '"'],
+    [/[‘’‚]/u, "'"],
+  ];
+  const safeText = (s: string) =>
+    Array.from(s)
+      .map((ch) => {
+        if (/\s/.test(ch) || has(ch)) return ch;
+        const sub = SIMILAR.find(([re]) => re.test(ch))?.[1];
+        return sub && has(sub) ? sub : '';
+      })
+      .join('');
   const links: SentenceLink[] = [];
   const pdfPages = doc.getPages();
 
@@ -102,7 +123,7 @@ export async function renderTranslation(
 
     for (const b of tp.blocks) {
       if (b.skip) continue;
-      const ko = b.sentences.map((s) => translated[s.id]?.trim() || s.text);
+      const ko = b.sentences.map((s) => safeText(translated[s.id]?.trim() || s.text));
       if (b.sentences.every((s) => !translated[s.id])) continue; // 번역 결과가 없으면 원문 그대로 둔다
       const width = Math.max(10, b.x1 - b.x0);
       const height = Math.max(b.size, b.y1 - b.y0);

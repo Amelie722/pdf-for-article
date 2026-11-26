@@ -81,7 +81,49 @@ export const settingsModule: RendererModule = {
         ${u.byDoc.length ? `<details><summary>논문별 (많이 쓴 순)</summary><table class="usage-table">${head.replace('<th></th>', '<th>논문</th>')}${u.byDoc.map((d) => row(d.title, d)).join('')}</table></details>` : ''}`;
     };
 
+    const fieldInput = dlg.querySelector<HTMLInputElement>('[name=myField]')!;
+    dlg.querySelector('[data-act=save-field]')!.addEventListener('click', () => run(() => api.setMyField(fieldInput.value)));
+
+    // ---- 학술지 등재 목록 ----
+    const listsEl = dlg.querySelector<HTMLElement>('.journal-lists')!;
+    const renderLists = async () => {
+      const lists = await api.listJournalLists();
+      listsEl.innerHTML = lists.length
+        ? lists
+            .map(
+              (l) => `<li><b>${escapeHtml(l.labels)}</b> · ${escapeHtml(l.fileName)} · ${l.count.toLocaleString('ko-KR')}개 학술지 · ${new Date(l.importedAt).toLocaleDateString('ko-KR')}
+                <button type="button" class="icon" data-del="${l.id}" title="목록 지우기">🗑</button></li>`,
+            )
+            .join('')
+        : '<li class="hint">아직 가져온 목록이 없습니다. (지금은 DOAJ만 자동 확인)</li>';
+    };
+    dlg.querySelector('[data-act=import-list]')!.addEventListener('click', async () => {
+      const label = dlg.querySelector<HTMLSelectElement>('[name=listLabel]')!.value;
+      const btn = dlg.querySelector<HTMLButtonElement>('[data-act=import-list]')!;
+      btn.disabled = true;
+      btn.textContent = '가져오는 중…';
+      try {
+        const l = await api.importJournalList(label as never);
+        if (l) alert(`${l.labels} 목록에서 학술지 ${l.count.toLocaleString('ko-KR')}개를 가져왔습니다. 라이브러리의 등재 표시를 다시 확인했습니다.`);
+      } catch (err) {
+        alert(err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(err));
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '목록 파일 가져오기…';
+        await renderLists();
+        ctx.bus.emit('library:changed', undefined);
+      }
+    });
+    listsEl.addEventListener('click', async (e) => {
+      const id = (e.target as HTMLElement).closest<HTMLElement>('[data-del]')?.dataset.del;
+      if (!id || !confirm('이 등재 목록을 지울까요? 자동 표시도 다시 계산합니다.')) return;
+      await api.deleteJournalList(id);
+      await renderLists();
+      ctx.bus.emit('library:changed', undefined);
+    });
+
     const show = (s: AppSettings) => {
+      if (document.activeElement !== fieldInput) fieldInput.value = s.myField;
       radios.forEach((r) => (r.checked = r.value === s.claudeProvider));
       apiBox.style.opacity = s.claudeProvider === 'api' ? '1' : '.5';
       cliEl.textContent = s.cliPath
@@ -100,6 +142,7 @@ export const settingsModule: RendererModule = {
       const s = await api.getSettings();
       show(s);
       void renderUsage(s);
+      void renderLists();
       if (!dlg.open) dlg.showModal();
       dlg.querySelectorAll<HTMLElement>('.cli-login-row').forEach((r) => (r.hidden = !s.cliPath));
       if (s.cliPath) {

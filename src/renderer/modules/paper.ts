@@ -1,7 +1,8 @@
 // 논문 모드: 문서를 열면 논문인지 판정하고, 서지 확인·파일 이름 변경·논문 폴더 이동 창을 띄운다.
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { formatAuthor, normalizePdfName, parseAuthor, shortAuthors, suggestFileName } from '../../shared/paper';
-import type { Author, DocumentRecord, PaperMeta, PaperProbe, PromptState } from '../../shared/types';
+import { INDEX_LABELS, type Author, type DocumentRecord, type IndexLabel, type PaperMeta, type PaperProbe, type PromptState } from '../../shared/types';
+import { escapeHtml } from '../ui';
 import { largestText, rangeText } from '../pdftext';
 import type { RendererContext, RendererModule } from './types';
 
@@ -73,11 +74,42 @@ export const paperModule: RendererModule = {
       refreshName();
     };
 
+    // ---- 등재 ----
+    const idxChecks = dlg.querySelector<HTMLElement>('.idx-checks')!;
+    const idxNote = dlg.querySelector<HTMLElement>('.idx-note')!;
+    let idxOriginal = '';
+    const checkedIndex = () => [...idxChecks.querySelectorAll<HTMLInputElement>('input:checked')].map((c) => c.value as IndexLabel);
+    const fillIndex = (m: PaperMeta | null, listCount: number) => {
+      const on = new Set(m?.indexing ?? []);
+      idxChecks.innerHTML = INDEX_LABELS.map(
+        (l) => `<label class="check idx"><input type="checkbox" value="${escapeHtml(l)}"${on.has(l) ? ' checked' : ''}> ${escapeHtml(l)}</label>`,
+      ).join('');
+      idxOriginal = checkedIndex().join('|');
+      const manual = m?.indexMode === 'manual';
+      idxNote.innerHTML = manual
+        ? '직접 지정했습니다. <a href="#" data-act="idx-auto">목록 기준 자동으로 되돌리기</a>'
+        : on.size
+          ? `등재 목록${listCount ? '' : '(DOAJ)'}에서 자동으로 확인했습니다.${m?.issn.length ? ` ISSN ${escapeHtml(m.issn.join(', '))}` : ''}`
+          : listCount
+            ? '<b class="idx-need">확인 필요</b> — 가져온 등재 목록에서 찾지 못했습니다. 알고 계시면 직접 체크하세요.'
+            : '<b class="idx-need">확인 필요</b> — 설정 › 학술지 등재 목록에서 Scopus·WoS·KCI 목록 파일을 가져오면 자동으로 확인합니다. 직접 체크해도 됩니다.';
+    };
+    idxNote.addEventListener('click', async (e) => {
+      if (!(e.target as HTMLElement).closest('[data-act=idx-auto]')) return;
+      e.preventDefault();
+      const doc = ctx.currentDoc();
+      if (!doc) return;
+      paper = await api.updatePaper(doc.id, { indexMode: 'auto', indexing: [] });
+      fillIndex(paper, (await api.listJournalLists()).length);
+      bus.emit('paper:changed', { docId: doc.id, paper });
+    });
+
     const openDialog = async (auto: boolean) => {
       const doc = ctx.currentDoc();
       if (!doc || dialogOpen) return;
       const cur = paper ?? (await api.getPaper(doc.id));
-      const [settings, lib, colls] = await Promise.all([api.getSettings(), api.listLibrary(), api.listCollections()]);
+      const [settings, lib, colls, lists] = await Promise.all([api.getSettings(), api.listLibrary(), api.listCollections(), api.listJournalLists()]);
+      fillIndex(cur, lists.length);
       const inColls = (lib.find((i) => i.doc.id === doc.id)?.collectionIds ?? [])
         .map((id) => colls.find((c) => c.id === id)?.name)
         .filter(Boolean);
@@ -144,7 +176,9 @@ export const paperModule: RendererModule = {
 
     const apply = async (doc: DocumentRecord) => {
       const v = readForm();
-      paper = await api.updatePaper(doc.id, { ...v, confirmed: true, promptState: 'done' });
+      const idx = checkedIndex();
+      const idxChanged = idx.join('|') !== idxOriginal;
+      paper = await api.updatePaper(doc.id, { ...v, confirmed: true, promptState: 'done', ...(idxChanged ? { indexing: idx, indexMode: 'manual' as const } : {}) });
       bus.emit('paper:changed', { docId: doc.id, paper });
       let updated = doc;
       if (!v.isPaper) return; // 일반 PDF로 지정했으면 파일은 건드리지 않는다

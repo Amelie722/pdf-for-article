@@ -304,3 +304,32 @@ body[data-split="ko"] #viewer { display: none; }
 .ko-pending { position: absolute; inset: 0; z-index: 3; background: rgba(240, 242, 246, .78); display: flex; align-items: flex-start; justify-content: center; pointer-events: none; }
 .ko-pending span { margin-top: 40px; background: #fff; border: 1px solid #d5dae2; border-radius: 16px; padding: 4px 14px; font-size: 13px; color: var(--muted); box-shadow: 0 2px 8px rgba(0,0,0,.08); }
 .ko-pending.now span { color: var(--accent); border-color: #a9c1f5; animation: blink 1.2s ease-in-out infinite; }
+
+/* ---- 원문·번역 경계 ---- */
+#split-handle { display: none; flex: none; width: 7px; cursor: col-resize; background: #d5dae2; position: relative; }
+#split-handle::after { content: ""; position: absolute; left: 2px; right: 2px; top: 50%; height: 36px; margin-top: -18px; border-left: 1px solid #9aa3b2; border-right: 1px solid #9aa3b2; }
+#split-handle:hover, body.resizing #split-handle { background: #a9c1f5; }
+body[data-split="both"] #split-handle { display: block; }
+body[data-split="both"] #viewer-ko { border-left: none; }
+body.resizing, body.resizing * { cursor: col-resize !important; user-select: none !important; }
+body:not([data-split="both"]) #viewer, body:not([data-split="both"]) #viewer-ko { flex: 1 1 0 !important; }
+
+.tr-field { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+.tr-field label { font-weight: 700; }
+.tr-field input { flex: 1; font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; }
+
+/* ---- 등재 ---- */
+.idx-box { display: flex; flex-direction: column; gap: 4px; }
+.idx-checks { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.idx-checks .idx { font-size: 12px; }
+.idx-note { color: var(--muted); font-size: 12px; }
+.idx-need { color: #a15c00; }
+.idx-badge { display: inline-block; font-size: 10.5px; font-weight: 700; border-radius: 4px; padding: 0 5px; margin: 0 3px 2px 0; background: #e8f0fe; color: #1a4fb8; }
+.idx-badge.kci { background: #e8f5e9; color: #1b5e20; }
+.idx-badge.scopus { background: #fff3e0; color: #9a4b00; }
+.idx-badge.doaj { background: #f3e5f5; color: #6a1b9a; }
+.idx-badge.need { background: #f6f6f3; color: #8a8a80; font-weight: 400; }
+.idx-badges { margin-top: 2px; }
+#lib-index-filter { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+.journal-lists { list-style: none; padding: 0; margin: 6px 0; font-size: 12px; }
+.journal-lists li { display: flex; align-items: center; gap: 6px; padding: 3px 0; }

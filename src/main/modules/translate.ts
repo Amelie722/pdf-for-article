@@ -13,15 +13,23 @@ import { getDocument } from './documents';
 import type { MainModule } from './types';
 
 const GLOSSARY_SYSTEM = `당신은 학술 논문 번역을 준비하는 용어 전문가입니다.
-주어진 논문 일부를 읽고, 한국어 번역에서 일관되게 써야 할 핵심 용어집을 만듭니다.
 
-규칙:
-- 학술 용어·이 논문 고유의 개념은 "한국어(원문)" 형식으로 적습니다. 예: {"term": "self-supervised learning", "ko": "자기지도학습(self-supervised learning)"}
-- 모델명·시스템명·데이터셋명·약어·고유명사처럼 번역하지 않는 편이 나은 것은 원문 그대로 둡니다. 예: {"term": "BERT", "ko": "BERT"}
-- 20~50개, 중요한 것부터.
-- 출력은 JSON 배열만 씁니다. 설명을 덧붙이지 않습니다.`;
+1단계 — 분야 판정: 논문 정보(제목·학술지·키워드)와 본문 일부를 보고, 이 논문이 속한 학문 분야를 한국 학계에서 쓰는 분과 이름으로 정합니다.
+  예: 교육공학, 컴퓨터교육, 인간-컴퓨터 상호작용(HCI), 교육심리학, 자연어처리, 간호학.
+  <user_field>가 주어지면 그 분야를 따릅니다. <user_main_field>는 참고만 하고, 논문 분야가 분명히 다르면 논문 분야를 씁니다.
+
+2단계 — 용어집: 한국어 번역에서 일관되게 써야 할 핵심 용어 20~50개를 고릅니다.
+- 그 분야의 한국 학술지·교과서·학회에서 실제로 통용되는 번역어를 씁니다. 일반 사전식 번역이나 다른 분야의 번역어를 쓰지 않습니다.
+  (예: 교육공학에서 scaffolding → 스캐폴딩, 컴퓨터교육에서 computational thinking → 컴퓨팅 사고력)
+- 학술 용어는 "한국어(원문)" 형식으로 적습니다. 예: {"term": "self-regulated learning", "ko": "자기조절학습(self-regulated learning)"}
+- 그 분야에서 통용되는 번역어가 없거나 원어를 그대로 쓰는 것이 관례면 원문을 그대로 둡니다. 모델명·시스템명·데이터셋명·약어·고유명사도 원문 그대로 둡니다.
+- <user_glossary>에 있는 용어는 사용자가 정한 표기이므로 그대로 따르고, 논문에 나오면 목록에 포함합니다.
+
+출력: 아래 형식의 JSON 객체 하나만 씁니다. 설명을 덧붙이지 않습니다.
+{"field": "분야 이름", "terms": [{"term": "원문", "ko": "번역"}]}`;
 
 const TRANSLATE_SYSTEM = `당신은 학술 논문 전문 번역가입니다. 영어(또는 외국어) 논문 문장을 자연스러운 한국어 학술 문체로 번역합니다.
+<field>에 적힌 학문 분야의 한국 학계에서 통용되는 용어와 문체를 씁니다.
 
 입력: <sentences> 안의 JSON 배열 [{"id": "...", "text": "..."}]
 출력: {"id": "번역문", ...} 형태의 JSON 객체 하나만. 입력의 모든 id를 빠짐없이 넣고, 다른 설명은 쓰지 않습니다.
@@ -33,7 +41,8 @@ const TRANSLATE_SYSTEM = `당신은 학술 논문 전문 번역가입니다. 영
 - 그림·표 번호는 "그림 3", "표 2"처럼 옮깁니다.
 - 문장이 줄바꿈 때문에 중간에 잘려 있어도 그 id의 글만 번역합니다 (앞뒤 문장과 합치지 않음).
 - 제목·소제목·캡션은 짧고 간결하게 옮깁니다.
-- 이미 한국어인 문장은 그대로 둡니다.`;
+- 이미 한국어인 문장은 그대로 둡니다.
+- 글머리 기호·특수 기호(▪, ➢, ✓ 등)는 •, -, → 처럼 흔한 비슷한 기호로 바꿔도 됩니다.`;
 
 /** 한 번에 보내는 양 */
 const MAX_SENTENCES = 60;
@@ -84,12 +93,16 @@ export const translateModule: MainModule = {
            COALESCE(SUM(cache_write),0) AS cacheWrite, COALESCE(SUM(cost_usd),0) AS costUsd FROM usage WHERE doc_id = ? AND kind IN ('glossary','translate')`,
         [docId],
       )!;
-      if (!r) return { docId, status: 'none', totalPages: 0, donePages: 0, outPath: '', glossary: [], usage };
+      if (!r) return { docId, status: 'none', field: '', fieldTermCount: 0, totalPages: 0, donePages: 0, outPath: '', glossary: [], usage };
+      const opts = JSON.parse(r.options || '{}') as TranslateOptions & { generated?: GlossaryEntry[] };
+      const field = opts.field ?? '';
       const pages = JSON.parse(r.pages) as TPage[];
       const done = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM translation_pages WHERE doc_id = ?', [docId])!.n;
       return {
         docId,
         status: r.status,
+        field,
+        fieldTermCount: field ? (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM field_glossary WHERE field = ?', [field])?.n ?? 0) : 0,
         totalPages: translatable(pages).length,
         donePages: done,
         outPath: r.out_path,
@@ -137,15 +150,19 @@ export const translateModule: MainModule = {
     // ---- 용어집 ----
     handle(Channels.translationInfo, (_e, docId: string) => info(docId));
 
-    handle(Channels.prepareTranslation, async (_e, docId: string, pages: TPage[], opts: TranslateOptions) => {
+    handle(Channels.prepareTranslation, async (_e, docId: string, pagesIn: TPage[], opts: TranslateOptions) => {
+      let pages = pagesIn;
       // 이미 번역한 쪽이 있으면 (이어하기) 추출 결과·용어집을 그대로 쓴다
       const cur = row(docId);
       const hasProgress = !!cur && (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM translation_pages WHERE doc_id = ?', [docId])?.n ?? 0) > 0;
-      if (hasProgress && cur && JSON.parse(cur.glossary).length) {
+      if (!opts.regenerate && hasProgress && cur && JSON.parse(cur.glossary).length) {
         setRow(docId, { status: 'review', error: '' });
         return info(docId);
       }
-      setRow(docId, { status: 'glossary', options: JSON.stringify(opts), pages: JSON.stringify(pages), error: '' });
+      const prevOpts = cur ? (JSON.parse(cur.options || '{}') as TranslateOptions) : {};
+      if (!pages.length && cur) pages = JSON.parse(cur.pages) as TPage[]; // 분야만 바꿔 다시 만들 때
+      const field = (opts.field ?? '').trim();
+      setRow(docId, { status: 'glossary', options: JSON.stringify({ ...prevOpts, ...opts, field, regenerate: undefined }), pages: JSON.stringify(pages), error: '' });
       setLive(docId, { stage: 'glossary', stageStartedAt: Date.now() });
       emit(docId);
       const sample = translatable(pages)
@@ -154,12 +171,33 @@ export const translateModule: MainModule = {
         .slice(0, 15000);
       const { c, model, provider } = completer();
       try {
-        const r = await c.run(GLOSSARY_SYSTEM, `<paper_excerpt>\n${sample}\n</paper_excerpt>`);
+        // 논문 정보: 제목·학술지(서지), 키워드(본문에서)
+        const paper = db.get<{ title: string; journal: string }>('SELECT title, journal FROM papers WHERE doc_id = ?', [docId]);
+        const kw = sample.match(/(key\s?words?|index terms|주제어)\s*[:：]?\s*([^\n]{0,300})/i)?.[2] ?? '';
+        const myField = readSettings(db).myField;
+        const userGloss = (f: string) =>
+          f ? db.all<{ term: string; ko: string }>('SELECT term, ko FROM field_glossary WHERE field = ? ORDER BY updated_at DESC LIMIT 200', [f]) : [];
+        const known = userGloss(field || myField);
+        const prompt = [
+          `<paper_info>\n제목: ${paper?.title ?? ''}\n학술지: ${paper?.journal ?? ''}\n키워드: ${kw}\n</paper_info>`,
+          field ? `<user_field>${field}</user_field>` : myField ? `<user_main_field>${myField}</user_main_field>` : '',
+          known.length ? `<user_glossary>\n${known.map((g) => `${g.term} => ${g.ko}`).join('\n')}\n</user_glossary>` : '',
+          `<paper_excerpt>\n${sample}\n</paper_excerpt>`,
+        ]
+          .filter(Boolean)
+          .join('\n');
+        const r = await c.run(GLOSSARY_SYSTEM, prompt);
         record(docId, 'glossary', model, provider, r.usage);
-        const list = extractJson<GlossaryEntry[]>(r.text)
+        const parsed = extractJson<{ field?: string; terms?: GlossaryEntry[] } | GlossaryEntry[]>(r.text);
+        const terms = Array.isArray(parsed) ? parsed : parsed.terms ?? [];
+        const decided = (field || (!Array.isArray(parsed) && parsed.field) || myField || '').trim();
+        // 이 분야에서 내가 고친 용어는 그대로 쓴다
+        const mine = new Map(userGloss(decided).map((g) => [g.term.toLowerCase(), g.ko]));
+        const list = terms
           .filter((g) => g && g.term && g.ko)
-          .map((g) => ({ term: String(g.term).trim(), ko: String(g.ko).trim() }));
-        setRow(docId, { status: 'review', glossary: JSON.stringify(list) });
+          .map((g) => ({ term: String(g.term).trim(), ko: mine.get(String(g.term).trim().toLowerCase()) ?? String(g.ko).trim() }));
+        const o = JSON.parse(row(docId)!.options || '{}');
+        setRow(docId, { status: 'review', glossary: JSON.stringify(list), options: JSON.stringify({ ...o, field: decided, generated: list }) });
       } catch (err) {
         setRow(docId, { status: 'error', error: err instanceof CompleteError ? `${err.message}\n${err.detail}` : String(err) });
       }
@@ -173,6 +211,7 @@ export const translateModule: MainModule = {
       const r = row(docId)!;
       const pages = translatable(JSON.parse(r.pages) as TPage[]);
       const glossary = (JSON.parse(r.glossary) as GlossaryEntry[]).map((g) => `${g.term} => ${g.ko}`).join('\n');
+      const fieldName = (JSON.parse(r.options || '{}') as TranslateOptions).field ?? '';
       const { c, model, provider } = completer();
       const job = { canceled: false, completer: c };
       jobs.set(docId, job);
@@ -226,7 +265,7 @@ export const translateModule: MainModule = {
             for (;;) {
               if (job.canceled) break;
               try {
-                const res = await c.run(TRANSLATE_SYSTEM, `<glossary>\n${glossary}\n</glossary>\n<sentences>\n${JSON.stringify(chunk)}\n</sentences>`, (soFar) => {
+                const res = await c.run(TRANSLATE_SYSTEM, `<field>${fieldName || '(논문 분야)'}</field>\n<glossary>\n${glossary}\n</glossary>\n<sentences>\n${JSON.stringify(chunk)}\n</sentences>`, (soFar) => {
                   // 받은 글에서 "문장ID": 개수를 센다. 마지막 하나는 아직 쓰는 중이라 뺀다
                   const n = (soFar.match(/"p\d+b\d+s\d+"\s*:/g) ?? []).length;
                   progress(base + pageDone + Math.max(0, Math.min(chunk.length, n - 1)), p.page);
@@ -289,8 +328,21 @@ export const translateModule: MainModule = {
       return { outPath, links, bytes };
     };
 
-    handle(Channels.startTranslation, (_e, docId: string, glossary: GlossaryEntry[]) => {
+    handle(Channels.startTranslation, (_e, docId: string, glossary: GlossaryEntry[], field: string) => {
       if (jobs.has(docId)) return;
+      const r0 = row(docId);
+      const o = JSON.parse(r0?.options || '{}') as TranslateOptions & { generated?: GlossaryEntry[] };
+      const f = (field ?? o.field ?? '').trim();
+      if (f) {
+        // 자동으로 만든 것과 다르게 고치거나 새로 넣은 용어 → 이 분야 내 용어집에 저장 (다음 논문에도 사용)
+        const gen = new Map((o.generated ?? []).map((g) => [g.term.toLowerCase(), g.ko]));
+        const now = new Date().toISOString();
+        for (const g of glossary) {
+          if (gen.get(g.term.toLowerCase()) === g.ko) continue;
+          db.run('INSERT INTO field_glossary (field, term, ko, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(field, term) DO UPDATE SET ko = excluded.ko, updated_at = excluded.updated_at', [f, g.term, g.ko, now]);
+        }
+      }
+      setRow(docId, { options: JSON.stringify({ ...o, field: f }) });
       setRow(docId, { status: 'translating', glossary: JSON.stringify(glossary), error: '' });
       emit(docId);
       void translatePages(docId);

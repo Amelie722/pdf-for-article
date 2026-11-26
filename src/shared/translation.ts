@@ -63,6 +63,10 @@ export interface LiveProgress {
 export interface TranslationInfo {
   docId: string;
   status: TranslationStatus;
+  /** 논문 분야 (예: 교육공학). 용어집·번역이 이 분야 용어를 따른다 */
+  field: string;
+  /** 이 분야에 저장된 내 용어 수 (다음 논문에도 재사용) */
+  fieldTermCount: number;
   totalPages: number;
   donePages: number;
   /** 번역본 파일 경로 (done일 때) */
@@ -94,4 +98,8 @@ export interface OpenedTranslation {
 export interface TranslateOptions {
   /** 참고문헌 목록은 번역하지 않음 (기본 true) */
   excludeRefs: boolean;
+  /** 사용자가 정한 분야. 비우면 Claude가 판정 */
+  field?: string;
+  /** 이미 용어집이 있어도 다시 만든다 (분야를 바꿨을 때) */
+  regenerate?: boolean;
 }

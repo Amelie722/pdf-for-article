@@ -20,6 +20,7 @@ export function readSettings(db: Db): AppSettings {
     hasApiKey: !!getSetting(db, 'apiKeyEnc'),
     claudeProvider: getSetting(db, 'claudeProvider') === 'api' ? 'api' : 'cli',
     cliPath: findClaudeCli(),
+    myField: getSetting(db, 'myField'),
   };
 }
 

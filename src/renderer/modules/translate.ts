@@ -30,6 +30,7 @@ export const translateModule: RendererModule = {
       if (koViewer.pdf && doc) localStorage.setItem(`${SPLIT_KEY}.${doc.id}`, s);
       // 폭이 바뀌었으니 다시 맞춘다
       requestAnimationFrame(() => {
+        if (s === 'both') return fitBoth();
         if (s === 'ko') koViewer.fitWidth();
         else viewer.fitWidth();
         if (koViewer.pdf) koViewer.setScale(s === 'ko' ? koViewer.scale : viewer.scale);
@@ -39,6 +40,49 @@ export const translateModule: RendererModule = {
     toggle.addEventListener('click', (e) => {
       const s = (e.target as HTMLElement).closest<HTMLElement>('[data-split]')?.dataset.split as Split | undefined;
       if (s) setSplit(s);
+    });
+
+    // ---- 원문·번역 경계 끌어서 너비 조절 ----
+    const handle = document.getElementById('split-handle')!;
+    const RATIO_KEY = 'reader.splitRatio';
+    const applyRatio = (r: number) => {
+      const ratio = Math.min(0.85, Math.max(0.15, r));
+      viewer.container.style.flex = `${ratio} 1 0`;
+      koViewer.container.style.flex = `${1 - ratio} 1 0`;
+      return ratio;
+    };
+    /** 두 보기에 같은 배율: 둘 다 폭에 들어가는 쪽으로 (스크롤 맞추기를 위해 배율은 같게) */
+    const fitBoth = () => {
+      if (!koViewer.pdf || document.body.dataset.split !== 'both') return viewer.fitWidth();
+      const first = viewer.pages[0];
+      if (!first) return;
+      const scale = Math.min(viewer.container.clientWidth - 40, koViewer.container.clientWidth - 40) / first.baseWidth;
+      viewer.setScale(scale);
+      koViewer.setScale(viewer.scale);
+      window.dispatchEvent(new CustomEvent('app:zoom-changed'));
+    };
+    applyRatio(Number(localStorage.getItem(RATIO_KEY)) || 0.5);
+    handle.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      const box = (handle.parentElement as HTMLElement).getBoundingClientRect();
+      const sidebar = document.getElementById('sidebar')!;
+      const usable = box.width - (document.body.classList.contains('sidebar-hidden') ? 0 : sidebar.offsetWidth) - handle.offsetWidth;
+      document.body.classList.add('resizing');
+      const move = (ev: MouseEvent) => {
+        localStorage.setItem(RATIO_KEY, String(applyRatio((ev.clientX - box.left) / usable)));
+      };
+      const up = () => {
+        document.removeEventListener('mousemove', move);
+        document.removeEventListener('mouseup', up);
+        document.body.classList.remove('resizing');
+        fitBoth();
+      };
+      document.addEventListener('mousemove', move);
+      document.addEventListener('mouseup', up);
+    });
+    handle.addEventListener('dblclick', () => {
+      localStorage.setItem(RATIO_KEY, String(applyRatio(0.5)));
+      fitBoth();
     });
 
     // ---- 스크롤 맞추기 (두 보기는 쪽 크기·배율이 같아서 스크롤 위치를 그대로 맞추면 된다) ----
@@ -232,7 +276,10 @@ export const translateModule: RendererModule = {
           acts = button('닫기', 'close');
           break;
         case 'review':
-          html = `<p><b>용어집 확인</b> — 번역에서 이 표기를 따릅니다. 한 줄에 하나씩 <code>원문 => 번역</code> 형식으로 고치거나 지우거나 추가할 수 있습니다. 원문을 그대로 두려면 오른쪽에도 원문을 적으세요.</p>
+          html = `<div class="tr-field"><label>분야</label><input name="field" value="${escapeHtml(i.field)}" placeholder="예: 교육공학, 컴퓨터교육, HCI">
+              <button type="button" data-act="regen" title="이 분야의 통용 번역어로 용어집을 다시 만듭니다">이 분야로 다시 만들기</button></div>
+            <p class="hint">용어는 이 분야 한국 학계에서 통용되는 번역어로 골랐습니다.${i.fieldTermCount ? ` 이 분야에서 직접 고친 용어 ${i.fieldTermCount}개를 반영했습니다.` : ''} 여기서 고친 용어는 같은 분야의 다음 논문에도 그대로 씁니다.</p>
+            <p><b>용어집 확인</b> — 번역에서 이 표기를 따릅니다. 한 줄에 하나씩 <code>원문 => 번역</code> 형식으로 고치거나 지우거나 추가할 수 있습니다. 원문을 그대로 두려면 오른쪽에도 원문을 적으세요.</p>
             <textarea name="glossary" rows="14">${escapeHtml(glossaryText(i.glossary))}</textarea>
             ${i.donePages ? `<p class="hint">이미 ${i.donePages}쪽을 번역했습니다. 이어서 나머지 쪽을 번역합니다.</p>` : ''}
             <p class="hint">${cost}</p>`;
@@ -288,7 +335,7 @@ export const translateModule: RendererModule = {
       if (act === 'prepare' || act === 'resume') {
         if (act === 'resume' && info && info.glossary.length) {
           await api.focusTranslation(doc.id, viewer.currentPage());
-          await api.startTranslation(doc.id, info.glossary);
+          await api.startTranslation(doc.id, info.glossary, info.field);
           await refresh();
           dlg.close();
           return void loadTranslation(doc.id);
@@ -320,11 +367,21 @@ export const translateModule: RendererModule = {
         renderDialog();
       } else if (act === 'start') {
         const g = parseGlossary(body.querySelector<HTMLTextAreaElement>('[name=glossary]')!.value);
+        const field = body.querySelector<HTMLInputElement>('[name=field]')?.value.trim() ?? '';
         await api.focusTranslation(doc.id, viewer.currentPage());
-        await api.startTranslation(doc.id, g);
+        await api.startTranslation(doc.id, g, field);
         await refresh();
         dlg.close(); // 번역되는 쪽을 바로 볼 수 있게 창을 닫는다 (진행은 위쪽 버튼에)
         await loadTranslation(doc.id);
+      } else if (act === 'regen') {
+        // 분야를 바꿔 용어집 다시 만들기 (추출 결과는 그대로 쓴다)
+        const field = body.querySelector<HTMLInputElement>('[name=field]')?.value.trim() ?? '';
+        info = { ...info!, status: 'glossary', live: { stage: 'glossary', stageStartedAt: Date.now(), sentDone: 0, sentTotal: 0, currentPage: 0, etaMs: null } };
+        updateButton();
+        renderDialog();
+        info = await api.prepareTranslation(doc.id, [], { excludeRefs: true, field, regenerate: true });
+        updateButton();
+        renderDialog();
       } else if (act === 'cancel') {
         await api.cancelTranslation(doc.id);
       } else if (act === 'delete') {

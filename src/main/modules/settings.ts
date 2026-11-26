@@ -2,6 +2,8 @@
 import { CLAUDE_MODELS, Channels } from '../../shared/types';
 import { checkCliLogin, cliVersion, findClaudeCli, openCliLogin, updateCli } from '../claude-cli';
 import { clearApiKey, readSettings, saveApiKey, setSetting } from '../settings-store';
+import { deleteJournalList, importJournalList, listJournalLists } from '../journal-index';
+import { dialog } from 'electron';
 import { choosePaperFolder } from './paper';
 import type { MainModule } from './types';
 
@@ -36,6 +38,25 @@ export const settingsModule: MainModule = {
       await openCliLogin(exe);
       return checkCliLogin(exe);
     });
+
+    handle(Channels.setMyField, (_e, field: string) => {
+      setSetting(db, 'myField', String(field ?? '').trim());
+      return readSettings(db);
+    });
+
+    handle(Channels.listJournalLists, () => listJournalLists(db));
+    handle(Channels.importJournalList, async (_e, label: string) => {
+      const win = getWindow();
+      const opts = {
+        title: '학술지 등재 목록 파일 선택',
+        properties: ['openFile' as const],
+        filters: [{ name: '목록 파일', extensions: ['xlsx', 'csv'] }],
+      };
+      const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
+      if (res.canceled || !res.filePaths[0]) return null;
+      return importJournalList(db, res.filePaths[0], label as never);
+    });
+    handle(Channels.deleteJournalList, (_e, id: string) => deleteJournalList(db, id));
 
     handle(Channels.choosePaperFolder, async () => {
       await choosePaperFolder(db, getWindow());

@@ -109,6 +109,33 @@ const MIGRATIONS: string[] = [
    );
    ALTER TABLE annotations ADD COLUMN side TEXT NOT NULL DEFAULT 'orig';
    ALTER TABLE annotations ADD COLUMN link_id TEXT;`,
+  // v6: 분야별 내 용어집, 학술지 등재 목록, 논문 ISSN·등재 정보
+  `CREATE TABLE field_glossary (
+     field TEXT NOT NULL,
+     term TEXT NOT NULL,
+     ko TEXT NOT NULL,
+     updated_at TEXT NOT NULL,
+     PRIMARY KEY (field, term)
+   );
+   CREATE TABLE journal_lists (
+     id TEXT PRIMARY KEY,
+     label TEXT NOT NULL,
+     file_name TEXT NOT NULL,
+     count INTEGER NOT NULL,
+     imported_at TEXT NOT NULL
+   );
+   CREATE TABLE journal_list_items (
+     list_id TEXT NOT NULL REFERENCES journal_lists(id) ON DELETE CASCADE,
+     issn TEXT NOT NULL DEFAULT '',
+     title TEXT NOT NULL DEFAULT '',
+     label TEXT NOT NULL
+   );
+   CREATE INDEX idx_jli_issn ON journal_list_items(issn);
+   CREATE INDEX idx_jli_title ON journal_list_items(title);
+   ALTER TABLE papers ADD COLUMN issn TEXT NOT NULL DEFAULT '[]';
+   ALTER TABLE papers ADD COLUMN indexing TEXT NOT NULL DEFAULT '[]';
+   ALTER TABLE papers ADD COLUMN index_mode TEXT NOT NULL DEFAULT 'auto';
+   ALTER TABLE papers ADD COLUMN doaj INTEGER;`,
 ];
 
 export class Db {

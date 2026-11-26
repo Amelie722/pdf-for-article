@@ -72,6 +72,8 @@ function showError(err: unknown) {
   alert(`PDF를 열 수 없습니다.\n${err instanceof Error ? err.message : String(err)}`);
 }
 
+window.addEventListener('app:zoom-changed', () => updateZoom());
+
 function updateZoom() {
   zoomEl.textContent = `${Math.round(viewer.scale * 100)}%`;
 }

@@ -80,6 +80,20 @@ export interface PaperProbe {
 /** 이 문서에 대해 "다시 묻지 않기"를 골랐는지 등 */
 export type PromptState = '' | 'later' | 'never' | 'done';
 
+/** 학술지 등재 구분 */
+export const INDEX_LABELS = ['SSCI', 'SCIE', 'A&HCI', 'ESCI', 'SCOPUS', 'KCI 등재', 'KCI 등재후보', 'DOAJ'] as const;
+export type IndexLabel = (typeof INDEX_LABELS)[number];
+
+/** 가져온 등재 목록 파일 */
+export interface JournalList {
+  id: string;
+  /** 이 파일에서 읽은 등재 구분 (예: "SCOPUS", "KCI 등재, KCI 등재후보") */
+  labels: string;
+  fileName: string;
+  count: number;
+  importedAt: string;
+}
+
 export interface PaperMeta {
   docId: string;
   isPaper: boolean;
@@ -96,9 +110,15 @@ export interface PaperMeta {
   confirmed: boolean;
   /** 논문 확인 창 (이름 변경·폴더 이동) 응답 상태 */
   promptState: PromptState;
+  /** 학술지 ISSN (Crossref에서) */
+  issn: string[];
+  /** 등재 구분 */
+  indexing: IndexLabel[];
+  /** auto: 목록으로 자동 판정, manual: 사용자가 직접 정함 */
+  indexMode: 'auto' | 'manual';
 }
 
-export type PaperPatch = Partial<Pick<PaperMeta, 'isPaper' | 'doi' | 'title' | 'authors' | 'year' | 'journal' | 'confirmed' | 'promptState'>>;
+export type PaperPatch = Partial<Pick<PaperMeta, 'isPaper' | 'doi' | 'title' | 'authors' | 'year' | 'journal' | 'confirmed' | 'promptState' | 'issn' | 'indexing' | 'indexMode'>>;
 
 export interface Collection {
   id: string;
@@ -133,6 +153,8 @@ export interface AppSettings {
   claudeProvider: ClaudeProvider;
   /** 찾은 Claude Code 실행 파일 경로 (없으면 '') */
   cliPath: string;
+  /** 내 주 분야 (번역 용어집 기본값) */
+  myField: string;
 }
 
 // ---- Claude 질문 ----
@@ -245,6 +267,13 @@ export interface Api {
   getSettings(): Promise<AppSettings>;
   setClaudeModel(model: string): Promise<AppSettings>;
   setClaudeProvider(provider: ClaudeProvider): Promise<AppSettings>;
+  /** 번역 용어집의 기본 분야 */
+  setMyField(field: string): Promise<AppSettings>;
+  /** 등재 목록 파일 (Scopus·WoS·KCI) */
+  listJournalLists(): Promise<JournalList[]>;
+  /** 파일 고르는 창을 띄워 목록을 가져온다. 취소하면 null */
+  importJournalList(label: IndexLabel | 'auto'): Promise<JournalList | null>;
+  deleteJournalList(id: string): Promise<void>;
   /** Claude Code 로그인 상태 확인 (몇 초 걸린다) */
   cliLoginState(): Promise<CliLoginState>;
   /** 로그인 창을 열고, 창이 닫히면 상태를 다시 확인해 돌려준다 */
@@ -270,7 +299,7 @@ export interface Api {
   /** 추출한 쪽·블록을 넘기면 용어집을 만들어 돌려준다 (status: review) */
   prepareTranslation(docId: string, pages: TPage[], opts: TranslateOptions): Promise<TranslationInfo>;
   /** 용어집을 확정하고 번역 시작 (이미 번역한 쪽은 건너뜀). 진행은 onTranslationEvent로 */
-  startTranslation(docId: string, glossary: GlossaryEntry[]): Promise<void>;
+  startTranslation(docId: string, glossary: GlossaryEntry[], field: string): Promise<void>;
   cancelTranslation(docId: string): Promise<void>;
   /** 지금 보고 있는 쪽을 알려 그 쪽부터 번역하게 한다 */
   focusTranslation(docId: string, page: number): Promise<void>;
@@ -315,6 +344,10 @@ export const Channels = {
   getSettings: 'settings:get',
   setClaudeModel: 'settings:set-model',
   setClaudeProvider: 'settings:set-provider',
+  setMyField: 'settings:set-my-field',
+  listJournalLists: 'journals:lists',
+  importJournalList: 'journals:import',
+  deleteJournalList: 'journals:delete',
   cliLoginState: 'settings:cli-login-state',
   cliLogin: 'settings:cli-login',
   cliVersion: 'settings:cli-version',

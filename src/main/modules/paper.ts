@@ -6,6 +6,7 @@ import { basename, dirname, extname, join, resolve } from 'node:path';
 import { cleanTitle, detectPaper, guessYear, normalizePdfName, parseAuthorList } from '../../shared/paper';
 import { Author, Channels, DocumentRecord, PaperMeta, PaperPatch, PaperProbe, PromptState } from '../../shared/types';
 import type { Db } from '../db';
+import { fetchDoaj, lookupIndexing } from '../journal-index';
 import { getSetting, setSetting } from '../settings-store';
 import { getDocument } from './documents';
 import type { MainModule } from './types';
@@ -22,6 +23,10 @@ interface PaperRow {
   source: string;
   confirmed: number;
   prompt_state: string;
+  issn: string;
+  indexing: string;
+  index_mode: string;
+  doaj: number | null;
 }
 
 const toMeta = (r: PaperRow): PaperMeta => ({
@@ -36,6 +41,9 @@ const toMeta = (r: PaperRow): PaperMeta => ({
   source: r.source as PaperMeta['source'],
   confirmed: !!r.confirmed,
   promptState: r.prompt_state as PromptState,
+  issn: JSON.parse(r.issn || '[]'),
+  indexing: JSON.parse(r.indexing || '[]'),
+  indexMode: r.index_mode === 'manual' ? 'manual' : 'auto',
 });
 
 export function getPaper(db: Db, docId: string): PaperMeta | null {
@@ -44,13 +52,18 @@ export function getPaper(db: Db, docId: string): PaperMeta | null {
 }
 
 function savePaper(db: Db, m: PaperMeta): PaperMeta {
+  // 자동 판정이면 등재 정보를 다시 맞춘다 (학술지·ISSN이 바뀌었을 수 있음)
+  if (m.indexMode === 'auto') {
+    const doaj = db.get<{ doaj: number | null }>('SELECT doaj FROM papers WHERE doc_id = ?', [m.docId])?.doaj;
+    m = { ...m, indexing: lookupIndexing(db, m.issn, m.journal, doaj == null ? null : !!doaj) };
+  }
   db.run(
-    `INSERT INTO papers (doc_id, is_paper, score, doi, title, authors, year, journal, source, confirmed, prompt_state, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO papers (doc_id, is_paper, score, doi, title, authors, year, journal, source, confirmed, prompt_state, updated_at, issn, indexing, index_mode)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(doc_id) DO UPDATE SET is_paper = excluded.is_paper, score = excluded.score, doi = excluded.doi,
        title = excluded.title, authors = excluded.authors, year = excluded.year, journal = excluded.journal,
        source = excluded.source, confirmed = excluded.confirmed, prompt_state = excluded.prompt_state,
-       updated_at = excluded.updated_at`,
+       updated_at = excluded.updated_at, issn = excluded.issn, indexing = excluded.indexing, index_mode = excluded.index_mode`,
     [
       m.docId,
       m.isPaper ? 1 : 0,
@@ -64,6 +77,9 @@ function savePaper(db: Db, m: PaperMeta): PaperMeta {
       m.confirmed ? 1 : 0,
       m.promptState,
       new Date().toISOString(),
+      JSON.stringify(m.issn ?? []),
+      JSON.stringify(m.indexing ?? []),
+      m.indexMode ?? 'auto',
     ],
   );
   return getPaper(db, m.docId)!;
@@ -92,6 +108,7 @@ export async function lookupCrossref(doi: string): Promise<Partial<PaperMeta> | 
       authors,
       year,
       journal: stripTags(String(msg['container-title']?.[0] ?? '')),
+      issn: Array.isArray(msg.ISSN) ? msg.ISSN.map(String) : [],
       source: 'crossref',
     };
   } catch (err) {
@@ -146,6 +163,14 @@ export async function choosePaperFolder(db: Db, win: BrowserWindow | null): Prom
 export const paperModule: MainModule = {
   id: 'paper',
   setup({ db, handle, getWindow }) {
+    /** OpenAlex로 DOAJ 등재 여부를 확인해 저장 (기다리지 않음) */
+    const checkDoaj = async (docId: string, issns: string[]) => {
+      const doaj = await fetchDoaj(issns);
+      if (doaj == null) return;
+      db.run('UPDATE papers SET doaj = ? WHERE doc_id = ?', [doaj ? 1 : 0, docId]);
+      const cur = getPaper(db, docId);
+      if (cur && cur.indexMode === 'auto') savePaper(db, cur);
+    };
     handle(Channels.getPaper, (_e, docId: string) => getPaper(db, docId));
 
     handle(Channels.detectPaper, async (_e, docId: string, probe: PaperProbe): Promise<PaperMeta> => {
@@ -164,12 +189,17 @@ export const paperModule: MainModule = {
         source: 'pdf',
         confirmed: false,
         promptState: '',
+        issn: [],
+        indexing: [],
+        indexMode: 'auto',
       };
       if (d.isPaper && d.doi) {
         const found = await lookupCrossref(d.doi);
         if (found) meta = { ...meta, ...found, title: found.title || meta.title, authors: found.authors?.length ? found.authors : meta.authors };
       }
-      return savePaper(db, meta);
+      const saved = savePaper(db, meta);
+      if (saved.isPaper && saved.issn.length) void checkDoaj(docId, saved.issn);
+      return saved;
     });
 
     handle(Channels.updatePaper, (_e, docId: string, patch: PaperPatch) => {
@@ -186,8 +216,16 @@ export const paperModule: MainModule = {
         source: 'user',
         confirmed: false,
         promptState: '',
+        issn: [],
+        indexing: [],
+        indexMode: 'auto',
       };
-      return savePaper(db, { ...base, ...patch });
+      const next = { ...base, ...patch };
+      // 등재를 직접 고르면 수동, '자동'을 고르면 다시 목록으로
+      if (patch.indexing && !patch.indexMode) next.indexMode = 'manual';
+      const saved = savePaper(db, next);
+      if (patch.issn?.length) void checkDoaj(docId, patch.issn);
+      return saved;
     });
 
     handle(Channels.lookupDoi, (_e, doi: string) => lookupCrossref(doi.trim()));
