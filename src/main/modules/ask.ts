@@ -65,6 +65,8 @@ function errorText(err: unknown): string {
   if (err instanceof Anthropic.PermissionDeniedError) return '이 API 키로는 선택한 모델을 쓸 수 없습니다. 설정에서 다른 모델을 골라 보세요.';
   if (err instanceof Anthropic.NotFoundError) return '선택한 모델을 찾을 수 없습니다. 설정에서 다른 모델을 골라 보세요.';
   if (err instanceof Anthropic.RateLimitError) return '요청이 너무 많거나 크레딧이 부족합니다. 잠시 후 다시 시도하거나 Anthropic 콘솔에서 결제 상태를 확인해 주세요.';
+  if (err instanceof Anthropic.BadRequestError && /credit balance/i.test(err.message))
+    return 'API 크레딧이 부족합니다. Anthropic 콘솔(console.anthropic.com)의 Plans & Billing에서 크레딧을 충전한 뒤 다시 질문해 주세요.';
   if (err instanceof Anthropic.BadRequestError) return `요청이 거절되었습니다: ${err.message}`;
   if (err instanceof Anthropic.APIConnectionError) return '인터넷에 연결할 수 없습니다. 연결을 확인해 주세요.';
   if (err instanceof Anthropic.APIError) return `Claude API 오류 (${err.status ?? '알 수 없음'}): ${err.message}`;
