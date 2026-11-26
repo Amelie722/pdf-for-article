@@ -114,6 +114,7 @@ export class PdfViewer {
   }
 
   private renderVisible(): void {
+    if (this.zooming) return;
     for (const idx of this.visible) {
       const p = this.pages[idx - 1];
       if (p && p.renderedScale !== this.scale) void this.renderPage(p);
@@ -131,8 +132,8 @@ export class PdfViewer {
     const canvas = document.createElement('canvas');
     canvas.width = Math.floor(vp.width * dpr);
     canvas.height = Math.floor(vp.height * dpr);
-    canvas.style.width = `${Math.floor(vp.width)}px`;
-    canvas.style.height = `${Math.floor(vp.height)}px`;
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
     const task = page.render({
       canvasContext: canvas.getContext('2d')!,
       viewport: vp,
@@ -159,19 +160,39 @@ export class PdfViewer {
     await textLayer.render();
   }
 
-  setScale(scale: number): void {
-    const clamped = Math.min(4, Math.max(0.4, scale));
-    if (!this.pdf || clamped === this.scale) {
+  /**
+   * 배율 바꾸기. 화면은 바로 늘리고(이미 그린 그림을 늘려 보여 줌),
+   * 선명하게 다시 그리는 일은 확대·축소를 멈춘 뒤 한 번만 한다 → 휠로 여러 번 돌려도 빠르다.
+   * anchor: 이 화면 좌표(마우스 위치)를 기준으로 확대한다
+   */
+  setScale(scale: number, anchor?: { x: number; y: number }): void {
+    const clamped = Math.min(5, Math.max(0.3, scale));
+    if (!this.pdf || Math.abs(clamped - this.scale) < 1e-4) {
       this.scale = clamped;
       return;
     }
-    // 확대 후에도 보던 위치 유지
-    const ratio = this.container.scrollTop / Math.max(1, this.container.scrollHeight);
+    const c = this.container;
+    const box = c.getBoundingClientRect();
+    const ax = anchor ? anchor.x - box.left : c.clientWidth / 2;
+    const ay = anchor ? anchor.y - box.top : 0;
+    const k = clamped / this.scale;
+    const top = c.scrollTop + ay;
+    const left = c.scrollLeft + ax;
     this.scale = clamped;
     for (const p of this.pages) this.applySize(p);
-    this.container.scrollTop = ratio * this.container.scrollHeight;
-    this.renderVisible();
+    // 기준점 아래 내용이 그대로 그 자리에 있도록 (위 여백 16px은 늘어나지 않음)
+    c.scrollTop = Math.max(0, (top - 16) * k + 16 - ay);
+    c.scrollLeft = Math.max(0, left * k - ax);
+    this.zooming = true;
+    if (this.renderTimer) clearTimeout(this.renderTimer);
+    this.renderTimer = setTimeout(() => {
+      this.zooming = false;
+      this.renderVisible();
+    }, 220);
   }
+
+  private zooming = false;
+  private renderTimer: ReturnType<typeof setTimeout> | null = null;
 
   fitWidth(): void {
     const first = this.pages[0];

@@ -134,7 +134,7 @@ export const citeModule: RendererModule = {
       const save = async (asNote: boolean) => {
         if (!found) return;
         const note = asNote ? (showKo ? `번역: ${c.ko}` : `Claude 답변 근거 [${c.id}]`) : '';
-        await api.addAnnotation({
+        const made = await api.addAnnotation({
           docId: doc.id,
           page: page.index,
           kind: asNote ? 'note' : 'highlight',
@@ -143,6 +143,7 @@ export const citeModule: RendererModule = {
           note,
           rects: found.rects,
         });
+        bus.emit('annotations:created', { annotations: [made], label: asNote ? '근거 메모 저장' : '근거 하이라이트 저장' });
         bus.emit('annotations:changed', { docId: doc.id });
         clear();
       };

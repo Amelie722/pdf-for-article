@@ -123,13 +123,44 @@ document.querySelectorAll<HTMLElement>('[data-cmd]').forEach((b) =>
 window.menu.onCommand(command);
 
 // Ctrl + 마우스 휠 확대
+let wheelFactor = 1;
+let wheelFrame = 0;
+let wheelAnchor: { v: PdfViewer; x: number; y: number } | null = null;
+// 마우스 휠 확대·축소: 기본은 Ctrl+휠, 설정에서 '휠만으로'를 켜면 휠로 확대·축소(스크롤은 Ctrl+휠)
 for (const v of [viewer, koViewer]) {
   v.container.addEventListener(
     'wheel',
     (e) => {
-      if (!e.ctrlKey) return;
+      const wheelOnly = localStorage.getItem('reader.wheelZoom') === '1';
+      const zoom = wheelOnly ? !e.ctrlKey : e.ctrlKey;
+      if (!zoom) {
+        if (wheelOnly && e.ctrlKey) {
+          // 휠만으로 확대 모드에서 Ctrl+휠은 스크롤
+          e.preventDefault();
+          v.container.scrollTop += e.deltaY;
+        }
+        return;
+      }
       e.preventDefault();
-      command(e.deltaY < 0 ? 'zoom-in' : 'zoom-out');
+      // 휠을 돌린 만큼 부드럽게 (마우스 아래 내용이 제자리에 있도록). 한 화면 갱신 안에 온 휠은 모아서 한 번에
+      const step = e.deltaMode === 1 ? 0.06 : 0.0022;
+      wheelFactor *= Math.exp(-Math.max(-300, Math.min(300, e.deltaY)) * step);
+      wheelAnchor = { v, x: e.clientX, y: e.clientY };
+      if (wheelFrame) return;
+      wheelFrame = requestAnimationFrame(() => {
+        const { v: target, x, y } = wheelAnchor!;
+        const f = wheelFactor;
+        wheelFactor = 1;
+        wheelFrame = 0;
+        target.setScale(target.scale * f, { x, y });
+        const other = target === viewer ? koViewer : viewer;
+        if (other.pdf) {
+          other.setScale(target.scale);
+          other.container.scrollTop = target.container.scrollTop;
+          other.container.scrollLeft = target.container.scrollLeft;
+        }
+        updateZoom();
+      });
     },
     { passive: false },
   );

@@ -333,3 +333,7 @@ body:not([data-split="both"]) #viewer, body:not([data-split="both"]) #viewer-ko 
 #lib-index-filter { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
 .journal-lists { list-style: none; padding: 0; margin: 6px 0; font-size: 12px; }
 .journal-lists li { display: flex; align-items: center; gap: 6px; padding: 3px 0; }
+
+/* ---- 실행 취소 알림 ---- */
+#undo-toast { position: fixed; left: 50%; bottom: 28px; transform: translateX(-50%) translateY(20px); background: #222; color: #fff; padding: 8px 16px; border-radius: 18px; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 100; }
+#undo-toast.show { opacity: .92; transform: translateX(-50%); }

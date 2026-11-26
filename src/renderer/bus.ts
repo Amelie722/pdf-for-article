@@ -1,12 +1,14 @@
 // 화면 쪽 모듈끼리 주고받는 이벤트. 모듈은 서로를 직접 부르지 않고 이벤트로 연결한다.
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import type { DocumentRecord, PaperMeta } from '../shared/types';
+import type { Annotation, DocumentRecord, PaperMeta } from '../shared/types';
 import type { SentenceLink } from '../shared/translation';
 
 export interface BusEvents {
   'document:opened': { doc: DocumentRecord; pdf: PDFDocumentProxy };
   'document:closed': undefined;
   'annotations:changed': { docId: string };
+  /** 다른 모듈(근거 팝업 등)이 주석을 만들었을 때 — 실행 취소 목록에 넣는다 */
+  'annotations:created': { annotations: Annotation[]; label: string };
   'viewer:pages-rendered': { page: number };
   /** 파일 이름 변경·이동으로 문서 정보가 바뀜 */
   'document:updated': { doc: DocumentRecord };

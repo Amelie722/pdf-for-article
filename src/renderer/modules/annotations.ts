@@ -1,7 +1,7 @@
 // 하이라이트·메모: 글자 선택 → 색 선택 또는 메모 → 저장, 페이지 위에 표시, 오른쪽 목록.
 // 번역본이 열려 있으면 원문·번역 양쪽 보기 모두에서 쓸 수 있고, 한쪽에 만들면 다른 쪽 같은 문장에도 함께 만든다(연결 묶음).
 import type { SentenceLink } from '../../shared/translation';
-import type { Annotation, AnnotationSide, NormRect } from '../../shared/types';
+import type { Annotation, AnnotationPatch, AnnotationSide, NewAnnotation, NormRect } from '../../shared/types';
 import { el, escapeHtml, openNoteEditor, showSidebarTab } from '../ui';
 import type { RendererContext, RendererModule } from './types';
 import type { PageView, PdfViewer } from './viewer';
@@ -100,6 +100,88 @@ export const annotationsModule: RendererModule = {
     const toolbar = document.getElementById('selection-toolbar')!;
     const sideOf = (a: Annotation): AnnotationSide => a.side ?? 'orig';
 
+    // ---- 실행 취소 / 다시 실행 (Ctrl+Z / Ctrl+Y) ----
+    interface UndoStep {
+      label: string;
+      undo(): Promise<void>;
+      redo(): Promise<void>;
+    }
+    const undoStack: UndoStep[] = [];
+    const redoStack: UndoStep[] = [];
+    const pushUndo = (s: UndoStep) => {
+      undoStack.push(s);
+      if (undoStack.length > 100) undoStack.shift();
+      redoStack.length = 0;
+    };
+    const snap = (a: Annotation): NewAnnotation => ({
+      docId: a.docId,
+      page: a.page,
+      kind: a.kind,
+      color: a.color,
+      text: a.text,
+      note: a.note,
+      rects: a.rects,
+      side: sideOf(a),
+      linkId: a.linkId ?? null,
+    });
+    /** 만들어진 주석들 ↔ 지운 상태를 오가는 단계 */
+    const createdStep = (label: string, created: Annotation[]): UndoStep => {
+      const saved = created.map(snap);
+      let ids = created.map((a) => a.id);
+      return {
+        label,
+        undo: async () => {
+          for (const id of ids) await api.deleteAnnotation(id).catch(() => undefined);
+        },
+        redo: async () => {
+          ids = [];
+          for (const s of saved) ids.push((await api.addAnnotation(s)).id);
+        },
+      };
+    };
+    const toast = (text: string) => {
+      let t = document.getElementById('undo-toast');
+      if (!t) {
+        t = el('div', { id: 'undo-toast' });
+        document.body.appendChild(t);
+      }
+      t.textContent = text;
+      t.classList.add('show');
+      clearTimeout((t as any)._timer);
+      (t as any)._timer = setTimeout(() => t!.classList.remove('show'), 1800);
+    };
+    const runUndo = async (redo: boolean) => {
+      const from = redo ? redoStack : undoStack;
+      const to = redo ? undoStack : redoStack;
+      const step = from.pop();
+      if (!step) return toast(redo ? '다시 실행할 작업이 없습니다' : '실행 취소할 작업이 없습니다');
+      await (redo ? step.redo() : step.undo());
+      to.push(step);
+      toast(`${redo ? '다시 실행' : '실행 취소'}: ${step.label}`);
+      const doc = ctx.currentDoc();
+      if (doc) bus.emit('annotations:changed', { docId: doc.id });
+    };
+    const isTyping = (t: EventTarget | null) =>
+      t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+    document.addEventListener('keydown', (e) => {
+      if (!(e.ctrlKey || e.metaKey) || isTyping(e.target) || document.querySelector('dialog[open]')) return;
+      if (!ctx.currentDoc()) return;
+      const k = e.key.toLowerCase();
+      if (k === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        void runUndo(false);
+      } else if (k === 'y' || (k === 'z' && e.shiftKey)) {
+        e.preventDefault();
+        void runUndo(true);
+      }
+    });
+    window.addEventListener('app:command', (e) => {
+      const cmd = (e as CustomEvent).detail;
+      if (cmd === 'undo') void runUndo(false);
+      if (cmd === 'redo') void runUndo(true);
+    });
+    bus.on('annotations:created', ({ annotations, label }) => pushUndo(createdStep(label, annotations)));
+
     // ---- 선택 도구막대 ----
     toolbar.innerHTML =
       COLORS.map(
@@ -151,13 +233,15 @@ export const annotationsModule: RendererModule = {
       const side = pendingSide;
       hideToolbar();
       window.getSelection()?.removeAllRanges();
+      const made: Annotation[] = [];
       for (const s of sel) {
         const kind = note ? 'note' : 'highlight';
         const pair = links.length ? counterpart(side, s.page.index, s.rects) : null;
         const linkId = pair ? crypto.randomUUID() : null;
-        await api.addAnnotation({ docId: doc.id, page: s.page.index, kind, color, text: s.text, note, rects: s.rects, side, linkId });
-        if (pair) await api.addAnnotation({ docId: doc.id, page: s.page.index, kind, color, text: pair.text, note, rects: pair.rects, side: other(side), linkId });
+        made.push(await api.addAnnotation({ docId: doc.id, page: s.page.index, kind, color, text: s.text, note, rects: s.rects, side, linkId }));
+        if (pair) made.push(await api.addAnnotation({ docId: doc.id, page: s.page.index, kind, color, text: pair.text, note, rects: pair.rects, side: other(side), linkId }));
       }
+      pushUndo(createdStep(note ? '메모 추가' : '하이라이트 추가', made));
       bus.emit('annotations:changed', { docId: doc.id });
     };
 
@@ -272,15 +356,28 @@ export const annotationsModule: RendererModule = {
       const a = items.find((x) => x.id === card.dataset.id);
       if (!a) return;
       const act = target.closest<HTMLElement>('button')?.dataset.act;
+      /** 고치기 전 값으로 되돌리는 단계 (연결된 짝은 main이 함께 바꾼다) */
+      const patchStep = (label: string, next: AnnotationPatch): UndoStep => {
+        const prev: AnnotationPatch = { color: a.color, note: a.note, kind: a.kind };
+        return { label, undo: () => api.updateAnnotation(a.id, prev).then(() => undefined), redo: () => api.updateAnnotation(a.id, next).then(() => undefined) };
+      };
       if (act === 'delete') {
-        if (!confirm(a.linkId ? '이 항목을 원문·번역 양쪽에서 삭제할까요?' : '이 항목을 삭제할까요?')) return;
+        // 확인 창 없이 지우고, Ctrl+Z로 되살릴 수 있게 한다
+        const group = a.linkId ? items.filter((x) => x.linkId === a.linkId) : [a];
         await api.deleteAnnotation(a.id);
+        const st = createdStep(a.kind === 'note' ? '메모 삭제' : '하이라이트 삭제', group);
+        pushUndo({ label: st.label, undo: st.redo, redo: st.undo });
+        toast('삭제했습니다 (Ctrl+Z로 되돌리기)');
       } else if (act === 'color') {
-        await api.updateAnnotation(a.id, { color: target.dataset.color! });
+        const next = { color: target.dataset.color! };
+        pushUndo(patchStep('색 변경', next));
+        await api.updateAnnotation(a.id, next);
       } else if (act === 'edit') {
         const note = await openNoteEditor({ quote: a.text, initial: a.note });
         if (note === null) return;
-        await api.updateAnnotation(a.id, { note: note.trim(), kind: note.trim() ? 'note' : 'highlight' });
+        const next: AnnotationPatch = { note: note.trim(), kind: note.trim() ? 'note' : 'highlight' };
+        pushUndo(patchStep('메모 편집', next));
+        await api.updateAnnotation(a.id, next);
       } else {
         const v = viewers[sideOf(a)];
         if (v.pdf && document.body.dataset.split !== (sideOf(a) === 'orig' ? 'ko' : 'orig')) v.scrollTo(a.page, a.rects[0]?.y ?? 0);
@@ -299,6 +396,8 @@ export const annotationsModule: RendererModule = {
 
     bus.on('document:opened', () => {
       links = [];
+      undoStack.length = 0;
+      redoStack.length = 0;
       void reload();
     });
     bus.on('document:closed', () => {

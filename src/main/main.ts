@@ -73,6 +73,19 @@ function buildMenu(): void {
         ],
       },
       {
+        // 단축키는 화면에서 처리한다 (글 입력 칸에서는 원래 실행 취소가 동작하도록 메뉴가 가로채지 않음)
+        label: '편집',
+        submenu: [
+          { label: '실행 취소', accelerator: 'CmdOrCtrl+Z', registerAccelerator: false, click: send('undo') },
+          { label: '다시 실행', accelerator: 'CmdOrCtrl+Y', registerAccelerator: false, click: send('redo') },
+          { type: 'separator' },
+          { label: '잘라내기', role: 'cut' },
+          { label: '복사', role: 'copy' },
+          { label: '붙여넣기', role: 'paste' },
+          { label: '모두 선택', role: 'selectAll' },
+        ],
+      },
+      {
         label: '보기',
         submenu: [
           { label: '확대', accelerator: 'CmdOrCtrl+=', click: send('zoom-in') },

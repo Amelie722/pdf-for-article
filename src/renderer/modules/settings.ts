@@ -81,6 +81,9 @@ export const settingsModule: RendererModule = {
         ${u.byDoc.length ? `<details><summary>논문별 (많이 쓴 순)</summary><table class="usage-table">${head.replace('<th></th>', '<th>논문</th>')}${u.byDoc.map((d) => row(d.title, d)).join('')}</table></details>` : ''}`;
     };
 
+    const wheelBox = dlg.querySelector<HTMLInputElement>('[name=wheelZoom]')!;
+    wheelBox.checked = localStorage.getItem('reader.wheelZoom') === '1';
+    wheelBox.addEventListener('change', () => localStorage.setItem('reader.wheelZoom', wheelBox.checked ? '1' : '0'));
     const fieldInput = dlg.querySelector<HTMLInputElement>('[name=myField]')!;
     dlg.querySelector('[data-act=save-field]')!.addEventListener('click', () => run(() => api.setMyField(fieldInput.value)));
 
