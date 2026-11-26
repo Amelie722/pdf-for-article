@@ -172,6 +172,10 @@
       <label class="check provider"><input type="radio" name="provider" value="cli"> <b>Claude Code (내 Claude 구독)</b> — 추가 결제 없음</label>
       <p class="hint provider-note">이 PC에 설치·로그인된 Claude Code로 질문합니다. 사용량은 내 Claude 구독 한도에서 차감됩니다.</p>
       <p class="cli-status"></p>
+      <div class="row cli-login-row">
+        <span class="cli-login">로그인 상태 확인 중…</span>
+        <button type="button" data-act="cli-login" class="primary">Claude 로그인</button>
+      </div>
       <label class="check provider"><input type="radio" name="provider" value="api"> <b>API 키</b> — 쓴 만큼 Anthropic 크레딧에서 결제</label>
       <div class="api-box">
       <p class="hint">키는 이 PC에 암호화해 저장하며, 질문할 때만 Anthropic으로 보냅니다.

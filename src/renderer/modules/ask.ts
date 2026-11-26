@@ -130,6 +130,7 @@ export const askModule: RendererModule = {
           const err = el('div', { class: 'msg error' });
           err.appendChild(el('div', {}, ev.error));
           if (ev.action === 'settings') err.appendChild(el('button', { 'data-act': 'settings' }, '설정 열기'));
+          if (ev.action === 'login') err.appendChild(el('button', { 'data-act': 'cli-login', class: 'primary' }, 'Claude 로그인'));
           if (ev.action === 'billing') {
             const a = el('a', { href: BILLING_URL, target: '_blank', class: 'err-btn' }, 'Plans & Billing 열기');
             err.appendChild(a);
@@ -175,6 +176,7 @@ export const askModule: RendererModule = {
         viewer.scrollTo(Number(link.dataset.page));
       }
       if (t.closest('[data-act=settings]')) window.dispatchEvent(new CustomEvent('app:command', { detail: 'settings' }));
+      if (t.closest('[data-act=cli-login]')) window.dispatchEvent(new CustomEvent('app:command', { detail: 'cli-login' }));
       const tab = t.closest<HTMLElement>('[data-tab]')?.dataset.tab;
       if (tab) showSidebarTab(tab);
     });

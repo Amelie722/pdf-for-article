@@ -1,6 +1,6 @@
 // Claude Code CLI(사용자의 Claude 구독)로 질문에 답한다.
 // 셸을 거치지 않고 인자 배열로 실행하며, 도구·MCP·설정 파일은 모두 끄고 빈 임시 폴더에서 돌린다.
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { existsSync, mkdirSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
@@ -30,13 +30,60 @@ export interface CliError {
   detail?: string;
 }
 
+/**
+ * 자식 프로세스에 넘길 환경 변수. 이 앱을 띄운 쪽(예: 다른 Claude 프로그램)의 CLAUDE_*·ANTHROPIC_* 값이
+ * 섞이면 사용자 본인의 로그인 대신 엉뚱한 인증·주소를 쓰게 되므로 뺀다. (설정 폴더 지정 CLAUDE_CONFIG_DIR만 유지)
+ */
+export function cleanEnv(): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(process.env)) {
+    if (/^(CLAUDE|ANTHROPIC)/i.test(k) && k !== 'CLAUDE_CONFIG_DIR') continue;
+    env[k] = v;
+  }
+  return env;
+}
+
+export type CliLogin = 'in' | 'out' | 'unknown';
+
+/** `claude auth status`로 로그인 여부 확인 */
+export function checkCliLogin(exe: string): Promise<CliLogin> {
+  return new Promise((resolve) => {
+    if (!exe) return resolve('unknown');
+    execFile(exe, ['auth', 'status'], { env: cleanEnv(), timeout: 20000, windowsHide: true }, (_err, stdout) => {
+      try {
+        resolve(JSON.parse(String(stdout)).loggedIn ? 'in' : 'out');
+      } catch {
+        resolve('unknown');
+      }
+    });
+  });
+}
+
+/**
+ * 로그인 창(콘솔)을 열어 `claude auth login`을 실행한다. 사용자는 브라우저에서 승인만 하면 된다.
+ * 창이 닫히면 끝난다. (셸 문자열 대신 start 명령에 실행 파일 경로를 따옴표로 넘긴다)
+ */
+export function openCliLogin(exe: string): Promise<void> {
+  return new Promise((resolve) => {
+    const child =
+      process.platform === 'win32'
+        ? spawn('cmd.exe', ['/d', '/c', `start "Claude 로그인" /wait "${exe}" auth login --claudeai`], {
+            env: cleanEnv(),
+            windowsHide: true,
+            windowsVerbatimArguments: true,
+          })
+        : spawn(exe, ['auth', 'login', '--claudeai'], { env: cleanEnv(), stdio: 'inherit' });
+    child.on('error', () => resolve());
+    child.on('close', () => resolve());
+  });
+}
+
+export const LOGIN_ERROR = 'Claude Code 로그인이 필요합니다. 아래 [Claude 로그인] 버튼을 눌러 브라우저에서 로그인한 뒤 다시 질문해 주세요.';
+
 /** CLI 오류 문구를 사용자용 한국어 안내로 */
 export function cliErrorInfo(detail: string): CliError {
-  if (/authenticat|log ?in|oauth|not logged|unauthorized|invalid api key/i.test(detail))
-    return {
-      error: 'Claude Code 로그인이 필요합니다. 명령 프롬프트(cmd)를 열어 claude 를 실행하고, /login 으로 Claude 계정에 다시 로그인한 뒤 질문해 주세요.',
-      detail,
-    };
+  if (/failed to authenticate|not logged in|oauth (session|token)|please run \/login|authentication_error|invalid api key/i.test(detail))
+    return { error: LOGIN_ERROR, action: 'login', detail };
   if (/usage limit|limit reached|rate.?limit|quota|too many requests|5-hour|weekly limit/i.test(detail))
     return { error: 'Claude 구독 사용량 한도에 도달했습니다. 한도가 풀린 뒤(보통 몇 시간 안) 다시 질문해 주세요.', detail };
   if (/overloaded|529|server error|5\d\d/i.test(detail))
@@ -76,7 +123,7 @@ export function runClaudeCli(opts: {
     '--model', opts.model,
     '--system-prompt', opts.system,
   ];
-  const child = spawn(opts.exe, args, { cwd, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+  const child = spawn(opts.exe, args, { cwd, env: cleanEnv(), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
 
   let aborted = false;
   let timedOut = false;

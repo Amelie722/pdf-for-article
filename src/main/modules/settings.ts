@@ -1,5 +1,6 @@
 // 설정 모듈: 논문 폴더, Claude 모델, API 키(암호화 저장).
 import { CLAUDE_MODELS, Channels } from '../../shared/types';
+import { checkCliLogin, findClaudeCli, openCliLogin } from '../claude-cli';
 import { clearApiKey, readSettings, saveApiKey, setSetting } from '../settings-store';
 import { choosePaperFolder } from './paper';
 import type { MainModule } from './types';
@@ -17,6 +18,14 @@ export const settingsModule: MainModule = {
     handle(Channels.setClaudeProvider, (_e, provider: string) => {
       setSetting(db, 'claudeProvider', provider === 'api' ? 'api' : 'cli');
       return readSettings(db);
+    });
+
+    handle(Channels.cliLoginState, () => checkCliLogin(findClaudeCli()));
+    handle(Channels.cliLogin, async () => {
+      const exe = findClaudeCli();
+      if (!exe) return 'unknown';
+      await openCliLogin(exe);
+      return checkCliLogin(exe);
     });
 
     handle(Channels.choosePaperFolder, async () => {

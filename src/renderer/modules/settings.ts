@@ -1,5 +1,5 @@
 // 설정 창: Claude API 키, 모델, 논문 폴더.
-import { AppSettings, CLAUDE_MODELS } from '../../shared/types';
+import { AppSettings, CLAUDE_MODELS, CliLoginState } from '../../shared/types';
 import { escapeHtml } from '../ui';
 import type { RendererContext, RendererModule } from './types';
 
@@ -19,6 +19,36 @@ export const settingsModule: RendererModule = {
     const radios = dlg.querySelectorAll<HTMLInputElement>('[name=provider]');
     radios.forEach((r) => r.addEventListener('change', () => r.checked && run(() => api.setClaudeProvider(r.value as 'cli' | 'api'))));
 
+    const loginEl = dlg.querySelector<HTMLElement>('.cli-login')!;
+    const loginBtn = dlg.querySelector<HTMLButtonElement>('[data-act=cli-login]')!;
+    const showLogin = (state: CliLoginState | 'checking' | 'waiting') => {
+      const text = {
+        checking: '로그인 상태 확인 중…',
+        waiting: '로그인 창을 열었습니다. 브라우저에서 Claude 계정으로 승인한 뒤, 검은 창이 닫힐 때까지 기다려 주세요…',
+        in: '✓ 로그인됨 — 질문할 준비가 됐습니다.',
+        out: '✕ 로그인 안 됨 (또는 만료) — 오른쪽 버튼을 눌러 로그인해 주세요.',
+        unknown: '로그인 상태를 확인하지 못했습니다. 버튼을 눌러 로그인해 보세요.',
+      }[state];
+      loginEl.textContent = text;
+      loginEl.className = `cli-login ${state}`;
+      loginBtn.disabled = state === 'checking' || state === 'waiting';
+      loginBtn.textContent = state === 'in' ? '다시 로그인' : 'Claude 로그인';
+    };
+    const refreshLogin = async () => {
+      showLogin('checking');
+      showLogin(await api.cliLoginState());
+    };
+    loginBtn.addEventListener('click', async () => {
+      showLogin('waiting');
+      showLogin(await api.cliLogin());
+    });
+    // 질문 패널의 [Claude 로그인] 버튼: 설정을 열고 바로 로그인 시작
+    window.addEventListener('app:command', async (e) => {
+      if ((e as CustomEvent).detail !== 'cli-login') return;
+      await open();
+      loginBtn.click();
+    });
+
     const show = (s: AppSettings) => {
       radios.forEach((r) => (r.checked = r.value === s.claudeProvider));
       apiBox.style.opacity = s.claudeProvider === 'api' ? '1' : '.5';
@@ -35,8 +65,11 @@ export const settingsModule: RendererModule = {
 
     const open = async () => {
       keyInput.value = '';
-      show(await api.getSettings());
-      dlg.showModal();
+      const s = await api.getSettings();
+      show(s);
+      if (!dlg.open) dlg.showModal();
+      dlg.querySelector<HTMLElement>('.cli-login-row')!.hidden = !s.cliPath;
+      if (s.cliPath) void refreshLogin();
     };
 
     const run = async (fn: () => Promise<AppSettings>) => {

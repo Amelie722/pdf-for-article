@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import type { WebContents } from 'electron';
 import { AskErrorAction, AskEvent, AskRequest, Channels, ChatMessage } from '../../shared/types';
 import type { Db } from '../db';
-import { runClaudeCli } from '../claude-cli';
+import { LOGIN_ERROR, checkCliLogin, runClaudeCli } from '../claude-cli';
 import { loadApiKey, readSettings } from '../settings-store';
 import type { MainModule } from './types';
 
@@ -98,6 +98,9 @@ export const askModule: MainModule = {
 
     /** Claude Code(구독)로 답하기. 대화 기록은 한 번에 프롬프트로 넣는다. */
     const runCli = async (send: (ev: AskEvent) => void, req: AskRequest, exe: string, model: string) => {
+      // 로그인이 확실히 안 돼 있으면 논문을 보내기 전에 바로 안내한다
+      if ((await checkCliLogin(exe)) === 'out')
+        return send({ requestId: req.requestId, type: 'error', error: LOGIN_ERROR, action: 'login', detail: 'claude auth status: loggedIn=false' });
       const prior = history(db, req.docId);
       const userText = questionText(req);
       const userMsg = addMessage(db, req.docId, 'user', userText);

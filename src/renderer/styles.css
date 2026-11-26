@@ -139,6 +139,10 @@ dialog .hint, .pd-sub, .pd-folder { color: var(--muted); font-size: 12px; line-h
 .key-status { font-weight: 600; margin: 4px 0 8px; }
 .cli-status { font-size: 12px; font-weight: 600; margin: 2px 0 10px 22px; word-break: break-all; }
 .provider-note, .api-box { margin-left: 22px; }
+.cli-login-row { margin: 0 0 10px 22px; }
+.cli-login { flex: 1; font-size: 12px; font-weight: 600; }
+.cli-login.in { color: #1b5e20; }
+.cli-login.out { color: #8a1c13; }
 label.provider { display: flex; margin-top: 6px; }
 .folder-path { flex: 1; background: #f6f6f3; padding: 5px 8px; border-radius: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 dialog menu .spacer { flex: 1; }

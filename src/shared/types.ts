@@ -155,7 +155,10 @@ export type AskEvent =
   | { requestId: string; type: 'error'; error: string; action?: AskErrorAction; detail?: string };
 
 /** 오류 안내에 붙일 버튼: 설정 열기, 결제 페이지 열기 */
-export type AskErrorAction = 'settings' | 'billing';
+export type AskErrorAction = 'settings' | 'billing' | 'login';
+
+/** Claude Code 로그인 상태 */
+export type CliLoginState = 'in' | 'out' | 'unknown';
 
 /** renderer에서 window.api로 부르는 함수 목록 (preload가 구현) */
 export interface Api {
@@ -199,6 +202,10 @@ export interface Api {
   getSettings(): Promise<AppSettings>;
   setClaudeModel(model: string): Promise<AppSettings>;
   setClaudeProvider(provider: ClaudeProvider): Promise<AppSettings>;
+  /** Claude Code 로그인 상태 확인 (몇 초 걸린다) */
+  cliLoginState(): Promise<CliLoginState>;
+  /** 로그인 창을 열고, 창이 닫히면 상태를 다시 확인해 돌려준다 */
+  cliLogin(): Promise<CliLoginState>;
   choosePaperFolder(): Promise<AppSettings>;
   /** 키는 main에서 암호화해 저장한다. 화면으로 다시 돌려주지 않는다. */
   setApiKey(key: string): Promise<AppSettings>;
@@ -242,6 +249,8 @@ export const Channels = {
   getSettings: 'settings:get',
   setClaudeModel: 'settings:set-model',
   setClaudeProvider: 'settings:set-provider',
+  cliLoginState: 'settings:cli-login-state',
+  cliLogin: 'settings:cli-login',
   choosePaperFolder: 'settings:choose-paper-folder',
   setApiKey: 'settings:set-api-key',
   clearApiKey: 'settings:clear-api-key',
