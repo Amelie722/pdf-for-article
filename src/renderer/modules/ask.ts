@@ -4,6 +4,8 @@ import { fullText } from '../pdftext';
 import { el, escapeHtml, renderMarkdown, showSidebarTab } from '../ui';
 import type { RendererContext, RendererModule } from './types';
 
+const BILLING_URL = 'https://console.anthropic.com/settings/billing';
+
 export const askModule: RendererModule = {
   id: 'ask',
   setup(ctx: RendererContext) {
@@ -119,13 +121,20 @@ export const askModule: RendererModule = {
         void reload();
       } else {
         void reload().then(() => {
-          const err = el('div', { class: 'msg error' }, ev.error);
-          logEl.appendChild(err);
-          if (/API 키/.test(ev.error)) {
-            const btn = el('button', { 'data-act': 'settings' }, '설정 열기');
-            err.appendChild(el('br'));
-            err.appendChild(btn);
+          const err = el('div', { class: 'msg error' });
+          err.appendChild(el('div', {}, ev.error));
+          if (ev.action === 'settings') err.appendChild(el('button', { 'data-act': 'settings' }, '설정 열기'));
+          if (ev.action === 'billing') {
+            const a = el('a', { href: BILLING_URL, target: '_blank', class: 'err-btn' }, 'Plans & Billing 열기');
+            err.appendChild(a);
           }
+          if (ev.detail) {
+            const d = el('details');
+            d.appendChild(el('summary', {}, '자세히'));
+            d.appendChild(el('pre', {}, ev.detail));
+            err.appendChild(d);
+          }
+          logEl.appendChild(err);
           logEl.scrollTop = logEl.scrollHeight;
         });
       }

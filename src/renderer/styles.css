@@ -101,6 +101,11 @@ body.sidebar-hidden #sidebar { display: none; }
 .msg.assistant blockquote { margin: 0 0 6px; padding: 2px 8px; border-left: 3px solid #ccc; color: #444; }
 .msg.assistant code { background: #f3f3f1; border-radius: 3px; padding: 0 3px; }
 .msg.error { background: #fdecea; color: #8a1c13; }
+.msg.error button, .msg.error .err-btn { display: inline-block; margin-top: 6px; font-size: 13px; }
+.msg.error .err-btn { background: var(--accent); color: #fff; border-radius: 6px; padding: 4px 10px; text-decoration: none; }
+.msg.error details { margin-top: 6px; font-size: 12px; color: #6b2a24; }
+.msg.error summary { cursor: pointer; }
+.msg.error pre { white-space: pre-wrap; word-break: break-all; margin: 4px 0 0; font-size: 11px; }
 .msg.pending::after { content: "▍"; animation: blink 1s steps(2) infinite; }
 @keyframes blink { 50% { opacity: 0; } }
 .page-link { color: var(--accent); text-decoration: none; }

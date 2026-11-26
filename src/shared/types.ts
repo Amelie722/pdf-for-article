@@ -139,7 +139,10 @@ export interface AskRequest {
 export type AskEvent =
   | { requestId: string; type: 'delta'; text: string }
   | { requestId: string; type: 'done'; message: ChatMessage }
-  | { requestId: string; type: 'error'; error: string };
+  | { requestId: string; type: 'error'; error: string; action?: AskErrorAction; detail?: string };
+
+/** 오류 안내에 붙일 버튼: 설정 열기, 결제 페이지 열기 */
+export type AskErrorAction = 'settings' | 'billing';
 
 /** renderer에서 window.api로 부르는 함수 목록 (preload가 구현) */
 export interface Api {

@@ -3,7 +3,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { randomUUID } from 'node:crypto';
 import type { WebContents } from 'electron';
-import { AskEvent, AskRequest, Channels, ChatMessage } from '../../shared/types';
+import { AskErrorAction, AskEvent, AskRequest, Channels, ChatMessage } from '../../shared/types';
 import type { Db } from '../db';
 import { loadApiKey, readSettings } from '../settings-store';
 import type { MainModule } from './types';
@@ -60,17 +60,26 @@ function questionText(req: AskRequest): string {
   return `다음 부분에 대한 질문입니다 (p.${req.quote.page}):\n> ${quoted}\n\n${req.question.trim() || '이 부분을 쉽게 설명해 주세요.'}`;
 }
 
-function errorText(err: unknown): string {
-  if (err instanceof Anthropic.AuthenticationError) return 'API 키가 올바르지 않습니다. 설정에서 키를 다시 넣어 주세요.';
-  if (err instanceof Anthropic.PermissionDeniedError) return '이 API 키로는 선택한 모델을 쓸 수 없습니다. 설정에서 다른 모델을 골라 보세요.';
-  if (err instanceof Anthropic.NotFoundError) return '선택한 모델을 찾을 수 없습니다. 설정에서 다른 모델을 골라 보세요.';
-  if (err instanceof Anthropic.RateLimitError) return '요청이 너무 많거나 크레딧이 부족합니다. 잠시 후 다시 시도하거나 Anthropic 콘솔에서 결제 상태를 확인해 주세요.';
-  if (err instanceof Anthropic.BadRequestError && /credit balance/i.test(err.message))
-    return 'API 크레딧이 부족합니다. Anthropic 콘솔(console.anthropic.com)의 Plans & Billing에서 크레딧을 충전한 뒤 다시 질문해 주세요.';
-  if (err instanceof Anthropic.BadRequestError) return `요청이 거절되었습니다: ${err.message}`;
-  if (err instanceof Anthropic.APIConnectionError) return '인터넷에 연결할 수 없습니다. 연결을 확인해 주세요.';
-  if (err instanceof Anthropic.APIError) return `Claude API 오류 (${err.status ?? '알 수 없음'}): ${err.message}`;
-  return err instanceof Error ? err.message : String(err);
+/** API 오류를 사용자용 한국어 안내 + 버튼 + 원문으로 */
+function errorInfo(err: unknown): { error: string; action?: AskErrorAction; detail?: string } {
+  const detail = err instanceof Error ? err.message : String(err);
+  const status = err instanceof Anthropic.APIError ? err.status : undefined;
+  if (err instanceof Anthropic.BadRequestError && /credit balance/i.test(detail))
+    return { error: 'API 크레딧이 부족합니다. Anthropic 콘솔의 Plans & Billing에서 크레딧을 충전한 뒤 다시 질문해 주세요.', action: 'billing', detail };
+  if (err instanceof Anthropic.AuthenticationError)
+    return { error: 'API 키가 올바르지 않습니다. 설정에서 키를 확인하거나 새로 넣어 주세요.', action: 'settings', detail };
+  if (err instanceof Anthropic.PermissionDeniedError)
+    return { error: '이 API 키로는 선택한 모델을 쓸 수 없습니다. 설정에서 다른 모델을 골라 보세요.', action: 'settings', detail };
+  if (err instanceof Anthropic.NotFoundError)
+    return { error: '선택한 모델을 찾을 수 없습니다. 설정에서 다른 모델을 골라 보세요.', action: 'settings', detail };
+  if (err instanceof Anthropic.RateLimitError)
+    return { error: '요청이 잠시 너무 많습니다. 1분쯤 뒤에 다시 질문해 주세요.', detail };
+  if (status === 529 || (err instanceof Anthropic.InternalServerError))
+    return { error: 'Claude 서버가 지금 붐비거나 일시적인 문제가 있습니다. 잠시 후 다시 질문해 주세요.', detail };
+  if (err instanceof Anthropic.APIConnectionError)
+    return { error: '인터넷에 연결할 수 없습니다. 인터넷 연결을 확인한 뒤 다시 질문해 주세요.', detail };
+  if (err instanceof Anthropic.BadRequestError) return { error: '요청을 처리하지 못했습니다. 자세한 내용은 아래 "자세히"를 확인해 주세요.', detail };
+  return { error: '알 수 없는 오류가 났습니다. 자세한 내용은 아래 "자세히"를 확인해 주세요.', detail };
 }
 
 export const askModule: MainModule = {
@@ -91,7 +100,7 @@ export const askModule: MainModule = {
         if (!sender.isDestroyed()) sender.send(Channels.askEvent, ev);
       };
       const apiKey = loadApiKey(db);
-      if (!apiKey) return send({ requestId: req.requestId, type: 'error', error: '설정에서 Anthropic API 키를 먼저 넣어 주세요.' });
+      if (!apiKey) return send({ requestId: req.requestId, type: 'error', error: '설정에서 Anthropic API 키를 먼저 넣어 주세요.', action: 'settings' });
       const { claudeModel } = readSettings(db);
 
       const prior = history(db, req.docId);
@@ -140,7 +149,7 @@ export const askModule: MainModule = {
           // 답을 전혀 못 받은 질문은 기록에서 빼서, 다시 물을 때 같은 질문이 두 번 쌓이지 않게 한다
           if (text) addMessage(db, req.docId, 'assistant', `${text}\n\n(오류로 중간에 끊겼습니다.)`);
           else db.run('DELETE FROM chat_messages WHERE id = ?', [userMsg.id]);
-          send({ requestId: req.requestId, type: 'error', error: errorText(err) });
+          send({ requestId: req.requestId, type: 'error', ...errorInfo(err) });
         }
       } finally {
         running.delete(req.requestId);
