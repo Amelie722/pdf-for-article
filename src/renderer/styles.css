@@ -260,3 +260,30 @@ dialog menu { display: flex; justify-content: flex-end; gap: 6px; padding: 0; ma
 .usage-table th:first-child, .usage-table td:first-child { text-align: left; white-space: normal; }
 .usage-box details summary { cursor: pointer; font-size: 12px; }
 #settings-dialog form { max-height: 86vh; overflow: auto; }
+
+/* ---- 3단계 번역: 나란히 보기 ---- */
+#viewer-ko { flex: 1; min-width: 0; overflow: auto; position: relative; padding: 16px 0; background: #e3e6ea; display: none; }
+#viewer-ko .page { position: relative; margin: 0 auto 16px; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.18); }
+#viewer-ko .canvasWrapper { position: absolute; inset: 0; overflow: hidden; }
+#viewer-ko .canvasWrapper canvas { display: block; }
+#viewer-ko .textLayer { z-index: 2; }
+#viewer-ko .textLayer ::selection { background: rgba(47, 111, 235, .3); }
+body[data-split="both"] #viewer-ko { display: block; border-left: 3px solid #c9ced6; }
+body[data-split="ko"] #viewer-ko { display: block; }
+body[data-split="ko"] #viewer { display: none; }
+.split-toggle { display: inline-flex; }
+.split-toggle[hidden] { display: none; }
+.split-toggle button { border-radius: 0; font-size: 12px; padding: 3px 9px; }
+.split-toggle button:first-child { border-radius: 6px 0 0 6px; }
+.split-toggle button:last-child { border-radius: 0 6px 6px 0; }
+.split-toggle button + button { border-left: none; }
+.split-toggle button.active { background: #e3ecfd; color: #1a4fb8; font-weight: 600; }
+#btn-translate.busy { background: #fff3cd; border-color: #f0d36b; }
+.tr-body p { margin: 6px 0; line-height: 1.6; }
+.tr-body textarea { width: 100%; font: inherit; font-size: 12px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; resize: vertical; }
+.tr-progress { height: 10px; background: #eef1f6; border-radius: 5px; overflow: hidden; margin: 8px 0; }
+.tr-progress > div { height: 100%; background: var(--accent); transition: width .3s; }
+.tr-actions { flex-wrap: wrap; }
+.tr-err { white-space: pre-wrap; font-size: 11px; color: #8a1c13; max-height: 120px; overflow: auto; background: #fdecea; padding: 6px 8px; border-radius: 6px; }
+.card .ko-quote { border-left: 3px solid #c5d6f7; padding-left: 8px; color: #1f3b70; }
+.side-tag { font-size: 11px; background: #e8f0fe; color: #1a4fb8; border-radius: 4px; padding: 0 5px; }

@@ -21,6 +21,10 @@
       <button data-cmd="zoom-fit" title="폭 맞춤 (Ctrl+0)">폭 맞춤</button>
     </span>
     <button id="btn-collection" title="하이라이트·메모 모아보기 (Ctrl+Shift+A)">모아보기</button>
+    <span class="reader-only split-toggle" hidden title="원문·번역 보기">
+      <button data-split="orig">원문</button><button data-split="both">나란히</button><button data-split="ko">번역</button>
+    </span>
+    <button class="reader-only" id="btn-translate" title="논문 전체 번역 (Ctrl+T)">번역</button>
     <button class="reader-only" data-cmd="ask" title="Claude에게 질문 (Ctrl+K)">질문</button>
     <button class="reader-only" data-cmd="toggle-sidebar" title="오른쪽 패널 열기/닫기">패널</button>
     <button data-cmd="settings" title="설정 (Ctrl+,)">설정</button>
@@ -75,6 +79,7 @@
 
     <section id="reader">
       <div id="viewer" class="pdfViewer"></div>
+      <div id="viewer-ko" class="pdfViewer"></div>
       <aside id="sidebar">
         <div class="tabs">
           <button data-tab="notes" class="active">하이라이트·메모 <span id="annotation-count" class="badge">0</span></button>
@@ -163,6 +168,14 @@
         <button value="later" formnovalidate>나중에</button>
         <button value="apply" class="primary">적용</button>
       </menu>
+    </form>
+  </dialog>
+
+  <dialog id="translate-dialog" class="wide">
+    <form method="dialog">
+      <h3>논문 전체 번역</h3>
+      <div class="tr-body"></div>
+      <menu class="tr-actions"></menu>
     </form>
   </dialog>
 

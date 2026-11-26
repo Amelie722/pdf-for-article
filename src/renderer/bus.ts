@@ -1,6 +1,7 @@
 // 화면 쪽 모듈끼리 주고받는 이벤트. 모듈은 서로를 직접 부르지 않고 이벤트로 연결한다.
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { DocumentRecord, PaperMeta } from '../shared/types';
+import type { SentenceLink } from '../shared/translation';
 
 export interface BusEvents {
   'document:opened': { doc: DocumentRecord; pdf: PDFDocumentProxy };
@@ -15,6 +16,10 @@ export interface BusEvents {
   'ask:quote': { text: string; page: number };
   /** 라이브러리 목록을 다시 읽어야 함 */
   'library:changed': undefined;
+  /** 번역본을 오른쪽 보기에 불러옴 (문장 위치 포함) */
+  'translation:loaded': { docId: string; links: SentenceLink[] };
+  /** 번역본을 닫거나 지움 */
+  'translation:cleared': undefined;
   /** Claude 답변의 근거를 본문에서 찾아 표시 */
   'cite:show': { id: number; page: number; quote: string; ko: string; lang: string };
 }

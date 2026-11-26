@@ -7,6 +7,8 @@ export interface RendererContext {
   api: Api;
   bus: Bus;
   viewer: PdfViewer;
+  /** 번역본 보기 (번역본이 있을 때만 내용이 있다) */
+  koViewer: PdfViewer;
   /** 지금 열려 있는 문서 (없으면 null) */
   currentDoc(): DocumentRecord | null;
   /** 경로로 PDF를 연다. 이미 열린 문서면 다시 읽지 않는다. */

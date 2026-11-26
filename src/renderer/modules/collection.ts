@@ -65,7 +65,8 @@ export const collectionModule: RendererModule = {
     };
 
     const open = async () => {
-      all = await api.listAllAnnotations();
+      // 번역본 쪽에 짝으로 만든 항목은 원문 쪽과 같은 내용이라 한 번만 보여 준다
+      all = (await api.listAllAnnotations()).filter((x) => x.side !== 'ko' || !x.linkId);
       if (!ctx.currentDoc()) scopeEl.value = 'all';
       render();
       panel.hidden = false;

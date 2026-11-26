@@ -1,6 +1,7 @@
 // renderer(화면)에 안전하게 노출하는 함수 모음.
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { Api, AskEvent, Channels } from '../shared/types';
+import type { TranslationInfo } from '../shared/translation';
 
 const api: Api = {
   openFileDialog: () => ipcRenderer.invoke(Channels.openFileDialog),
@@ -43,6 +44,15 @@ const api: Api = {
   chatHistory: (docId) => ipcRenderer.invoke(Channels.chatHistory, docId),
   docUsage: (docId) => ipcRenderer.invoke(Channels.docUsage, docId),
   usageSummary: () => ipcRenderer.invoke(Channels.usageSummary),
+  translationInfo: (docId) => ipcRenderer.invoke(Channels.translationInfo, docId),
+  prepareTranslation: (docId, pages, opts) => ipcRenderer.invoke(Channels.prepareTranslation, docId, pages, opts),
+  startTranslation: (docId, glossary) => ipcRenderer.invoke(Channels.startTranslation, docId, glossary),
+  cancelTranslation: (docId) => ipcRenderer.invoke(Channels.cancelTranslation, docId),
+  openTranslation: (docId) => ipcRenderer.invoke(Channels.openTranslation, docId),
+  deleteTranslation: (docId) => ipcRenderer.invoke(Channels.deleteTranslation, docId),
+  onTranslationEvent: (cb) => {
+    ipcRenderer.on(Channels.translationEvent, (_e, info: TranslationInfo) => cb(info));
+  },
   clearChat: (docId) => ipcRenderer.invoke(Channels.clearChat, docId),
   ask: (req) => ipcRenderer.invoke(Channels.ask, req),
   cancelAsk: (requestId) => ipcRenderer.invoke(Channels.cancelAsk, requestId),

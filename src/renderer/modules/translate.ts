@@ -1,0 +1,246 @@
+// 3단계 번역 화면: [번역] → 본문 분석 → 용어집 확인·수정 → 쪽 단위 번역(진행률·취소·이어하기) → 원문·번역 나란히 보기.
+import { fmtTokens, fmtUsd } from '../../shared/pricing';
+import type { GlossaryEntry, TranslationInfo } from '../../shared/translation';
+import { extractForTranslation } from '../translate-extract';
+import { escapeHtml } from '../ui';
+import type { RendererContext, RendererModule } from './types';
+
+type Split = 'orig' | 'both' | 'ko';
+const SPLIT_KEY = 'reader.split';
+
+export const translateModule: RendererModule = {
+  id: 'translate',
+  setup(ctx: RendererContext) {
+    const { api, bus, viewer, koViewer } = ctx;
+    const btn = document.getElementById('btn-translate') as HTMLButtonElement;
+    const toggle = document.querySelector<HTMLElement>('.split-toggle')!;
+    const dlg = document.getElementById('translate-dialog') as HTMLDialogElement;
+    const body = dlg.querySelector<HTMLElement>('.tr-body')!;
+    const actions = dlg.querySelector<HTMLElement>('.tr-actions')!;
+    let info: TranslationInfo | null = null;
+    let loadedFor: string | null = null;
+    let provider: 'cli' | 'api' = 'cli';
+
+    // ---- 보기 전환 ----
+    const setSplit = (s: Split) => {
+      if (!koViewer.pdf) s = 'orig';
+      document.body.dataset.split = s;
+      toggle.querySelectorAll<HTMLElement>('[data-split]').forEach((b) => b.classList.toggle('active', b.dataset.split === s));
+      if (koViewer.pdf) localStorage.setItem(SPLIT_KEY, s);
+      // 폭이 바뀌었으니 다시 맞춘다
+      requestAnimationFrame(() => {
+        if (s === 'ko') koViewer.fitWidth();
+        else viewer.fitWidth();
+        if (koViewer.pdf) koViewer.setScale(s === 'ko' ? koViewer.scale : viewer.scale);
+        if (s === 'ko') viewer.setScale(koViewer.scale);
+      });
+    };
+    toggle.addEventListener('click', (e) => {
+      const s = (e.target as HTMLElement).closest<HTMLElement>('[data-split]')?.dataset.split as Split | undefined;
+      if (s) setSplit(s);
+    });
+
+    // ---- 스크롤 맞추기 (두 보기는 쪽 크기·배율이 같아서 스크롤 위치를 그대로 맞추면 된다) ----
+    let syncing = false;
+    const sync = (from: HTMLElement, to: HTMLElement) => () => {
+      if (syncing || document.body.dataset.split !== 'both') return;
+      syncing = true;
+      to.scrollTop = from.scrollTop;
+      to.scrollLeft = from.scrollLeft;
+      requestAnimationFrame(() => (syncing = false));
+    };
+    viewer.container.addEventListener('scroll', sync(viewer.container, koViewer.container));
+    koViewer.container.addEventListener('scroll', sync(koViewer.container, viewer.container));
+
+    const loadTranslation = async (docId: string) => {
+      const t = await api.openTranslation(docId);
+      if (!t || ctx.currentDoc()?.id !== docId) return;
+      await koViewer.load(t.data);
+      koViewer.setScale(viewer.scale);
+      loadedFor = docId;
+      toggle.hidden = false;
+      setSplit((localStorage.getItem(SPLIT_KEY) as Split) || 'both');
+      bus.emit('translation:loaded', { docId, links: t.links });
+    };
+    const unload = async () => {
+      await koViewer.close();
+      loadedFor = null;
+      toggle.hidden = true;
+      setSplit('orig');
+      bus.emit('translation:cleared', undefined);
+    };
+
+    // ---- 진행 표시 ----
+    const usageText = (i: TranslationInfo) => {
+      const u = i.usage;
+      if (!u.count) return '';
+      const tok = fmtTokens(u.input + u.output + u.cacheRead + u.cacheWrite);
+      return `지금까지 토큰 ${tok} · ${provider === 'cli' ? `API였다면 약 ${fmtUsd(u.costUsd)}` : `약 ${fmtUsd(u.costUsd)}`}`;
+    };
+    const updateButton = () => {
+      const i = info;
+      btn.classList.toggle('busy', !!i && ['glossary', 'translating', 'rendering'].includes(i.status));
+      btn.textContent =
+        !i || i.status === 'none'
+          ? '번역'
+          : i.status === 'translating'
+            ? `번역 ${i.donePages}/${i.totalPages}`
+            : i.status === 'glossary'
+              ? '번역 준비 중…'
+              : i.status === 'rendering'
+                ? '번역본 만드는 중…'
+                : i.status === 'review'
+                  ? '번역 (용어집 확인)'
+                  : i.status === 'done'
+                    ? '번역 ✓'
+                    : i.status === 'canceled'
+                      ? `번역 (멈춤 ${i.donePages}/${i.totalPages})`
+                      : '번역 (오류)';
+    };
+
+    const button = (label: string, act: string, primary = false) =>
+      `<button type="button" data-act="${act}"${primary ? ' class="primary"' : ''}>${label}</button>`;
+
+    const glossaryText = (g: GlossaryEntry[]) => g.map((e) => `${e.term} => ${e.ko}`).join('\n');
+    const parseGlossary = (s: string): GlossaryEntry[] =>
+      s
+        .split('\n')
+        .map((l) => l.split('=>'))
+        .filter((p) => p.length >= 2 && p[0].trim())
+        .map((p) => ({ term: p[0].trim(), ko: p.slice(1).join('=>').trim() || p[0].trim() }));
+
+    const renderDialog = () => {
+      const i = info;
+      const doc = ctx.currentDoc();
+      if (!i || !doc) return;
+      const cost = provider === 'cli'
+        ? '구독(Claude Code)으로 번역하며, 사용량은 구독 한도에서 차감됩니다. 긴 논문은 한도를 꽤 씁니다.'
+        : 'API 키로 번역하며, 쓴 만큼 요금이 나갑니다.';
+      const pct = i.totalPages ? Math.round((i.donePages / i.totalPages) * 100) : 0;
+      const progress = `<div class="tr-progress"><div style="width:${pct}%"></div></div><p>${i.donePages} / ${i.totalPages}쪽 (${pct}%) ${escapeHtml(usageText(i))}</p>`;
+      let html = '';
+      let acts = '';
+      switch (i.status) {
+        case 'none':
+          html = `<p>원본 레이아웃을 그대로 둔 한국어 번역본 PDF를 만듭니다. 원본과 같은 폴더에 <b>${escapeHtml(doc.fileName.replace(/\.pdf$/i, ''))}(KO).pdf</b>로 저장되고, 원문 옆에 나란히 보입니다.</p>
+            <p class="hint">${cost} 먼저 용어집을 만들어 보여 드리고, 확인하신 뒤에 번역을 시작합니다.</p>
+            <label class="check"><input type="checkbox" name="excludeRefs" checked> 참고문헌 목록은 번역하지 않기</label>
+            <p class="hint">그림 안의 글자 중 이미지로 된 것은 이번 버전에서 번역하지 않습니다.</p>`;
+          acts = button('닫기', 'close') + button('번역 시작 (용어집 만들기)', 'prepare', true);
+          break;
+        case 'glossary':
+          html = `<p>본문을 분석해 용어집을 만드는 중입니다… (1분쯤 걸립니다)</p>`;
+          acts = button('닫기', 'close');
+          break;
+        case 'review':
+          html = `<p><b>용어집 확인</b> — 번역에서 이 표기를 따릅니다. 한 줄에 하나씩 <code>원문 => 번역</code> 형식으로 고치거나 지우거나 추가할 수 있습니다. 원문을 그대로 두려면 오른쪽에도 원문을 적으세요.</p>
+            <textarea name="glossary" rows="14">${escapeHtml(glossaryText(i.glossary))}</textarea>
+            ${i.donePages ? `<p class="hint">이미 ${i.donePages}쪽을 번역했습니다. 이어서 나머지 쪽을 번역합니다.</p>` : ''}
+            <p class="hint">${cost}</p>`;
+          acts = button('번역 기록 지우기', 'delete') + '<span class="spacer"></span>' + button('닫기', 'close') + button(i.donePages ? '이어서 번역' : '이대로 번역 시작', 'start', true);
+          break;
+        case 'translating':
+          html = `<p>번역 중입니다. 이 창을 닫아도 계속 진행되고, 위쪽 [번역] 버튼에 진행 상황이 보입니다.</p>${progress}`;
+          acts = button('번역 멈추기', 'cancel') + button('닫기', 'close', true);
+          break;
+        case 'rendering':
+          html = `<p>번역이 끝나 번역본 PDF를 만드는 중입니다…</p>${progress}`;
+          acts = button('닫기', 'close', true);
+          break;
+        case 'canceled':
+          html = `<p>번역을 멈췄습니다. 번역한 쪽은 저장돼 있어 이어서 번역할 수 있습니다.</p>${progress}`;
+          acts = button('번역 기록 지우기', 'delete') + '<span class="spacer"></span>' + button('닫기', 'close') + button('이어서 번역', 'resume', true);
+          break;
+        case 'error':
+          html = `<p>번역하지 못했습니다. 번역한 쪽은 저장돼 있어 이어서 할 수 있습니다.</p>${progress}<details><summary>자세히</summary><div class="tr-err">${escapeHtml(i.error ?? '')}</div></details>`;
+          acts = button('번역 기록 지우기', 'delete') + '<span class="spacer"></span>' + button('닫기', 'close') + button('다시 시도', 'resume', true);
+          break;
+        case 'done':
+          html = `<p>번역본을 만들었습니다.</p><p class="hint">${escapeHtml(i.outPath)}</p><p class="hint">${escapeHtml(usageText(i))}</p>
+            <p>위쪽 [원문 | 나란히 | 번역] 버튼으로 보기를 바꿀 수 있습니다. 한쪽에 하이라이트·메모하면 다른 쪽 같은 문장에도 함께 표시됩니다.</p>`;
+          acts = button('번역본 지우기', 'delete') + '<span class="spacer"></span>' + button('닫기', 'close', true);
+          break;
+      }
+      body.innerHTML = html;
+      actions.innerHTML = acts;
+    };
+
+    const refresh = async () => {
+      const doc = ctx.currentDoc();
+      if (!doc) return;
+      provider = (await api.getSettings()).claudeProvider;
+      info = await api.translationInfo(doc.id);
+      updateButton();
+      if (dlg.open) renderDialog();
+    };
+
+    const open = async () => {
+      if (!ctx.currentDoc()) return;
+      await refresh();
+      renderDialog();
+      if (!dlg.open) dlg.showModal();
+    };
+
+    actions.addEventListener('click', async (e) => {
+      const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
+      const doc = ctx.currentDoc();
+      if (!act || !doc) return;
+      if (act === 'close') return dlg.close();
+      if (act === 'prepare' || act === 'resume') {
+        if (act === 'resume' && info && info.glossary.length) {
+          await api.startTranslation(doc.id, info.glossary);
+          return void refresh();
+        }
+        const excludeRefs = body.querySelector<HTMLInputElement>('[name=excludeRefs]')?.checked ?? true;
+        body.innerHTML = '<p>본문을 분석하는 중입니다…</p>';
+        actions.innerHTML = '';
+        const pages = await extractForTranslation(viewer.pdf!, { excludeRefs });
+        info = { ...info!, status: 'glossary' };
+        renderDialog();
+        info = await api.prepareTranslation(doc.id, pages, { excludeRefs });
+        updateButton();
+        renderDialog();
+      } else if (act === 'start') {
+        const g = parseGlossary(body.querySelector<HTMLTextAreaElement>('[name=glossary]')!.value);
+        await api.startTranslation(doc.id, g);
+        await refresh();
+      } else if (act === 'cancel') {
+        await api.cancelTranslation(doc.id);
+      } else if (act === 'delete') {
+        if (!confirm('번역 기록과 번역본 PDF를 지울까요? 번역본 쪽 하이라이트·메모도 지워집니다. (원문 쪽은 남습니다)')) return;
+        await api.deleteTranslation(doc.id);
+        await unload();
+        await refresh();
+        bus.emit('annotations:changed', { docId: doc.id });
+      }
+    });
+
+    api.onTranslationEvent(async (i) => {
+      if (ctx.currentDoc()?.id !== i.docId) return;
+      const was = info?.status;
+      info = i;
+      updateButton();
+      if (dlg.open) renderDialog();
+      if (i.status === 'done' && was !== 'done') await loadTranslation(i.docId);
+    });
+
+    btn.addEventListener('click', () => void open());
+    window.addEventListener('app:command', (e) => {
+      if ((e as CustomEvent).detail === 'translate') void open();
+    });
+
+    bus.on('document:opened', async ({ doc }) => {
+      if (loadedFor && loadedFor !== doc.id) await unload();
+      await refresh();
+      if (info?.status === 'done') await loadTranslation(doc.id);
+    });
+    bus.on('document:closed', () => {
+      info = null;
+      loadedFor = null;
+      toggle.hidden = true;
+      document.body.dataset.split = 'orig';
+      updateButton();
+    });
+    document.body.dataset.split = 'orig';
+  },
+};

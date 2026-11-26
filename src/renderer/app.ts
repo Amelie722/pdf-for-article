@@ -15,6 +15,14 @@ declare global {
 const api = window.api;
 const bus = new Bus();
 const viewer = new PdfViewer(document.getElementById('viewer')!);
+const koViewer = new PdfViewer(document.getElementById('viewer-ko')!);
+/** 확대·축소는 원문·번역본에 똑같이 적용해 쪽 위치를 맞춘다 */
+const zoomBoth = (fn: (v: PdfViewer) => void) => {
+  fn(viewer);
+  if (koViewer.pdf) {
+    koViewer.setScale(viewer.scale);
+  }
+};
 const titleEl = document.getElementById('doc-title')!;
 const zoomEl = document.getElementById('zoom-label')!;
 let current: DocumentRecord | null = null;
@@ -46,6 +54,7 @@ async function openPath(path: string): Promise<void> {
 
 async function goHome() {
   await viewer.close();
+  await koViewer.close();
   current = null;
   titleEl.textContent = '';
   document.title = '논문 리더';
@@ -74,13 +83,13 @@ function command(cmd: string) {
     case 'home':
       return void goHome();
     case 'zoom-in':
-      viewer.setScale(viewer.scale * 1.15);
+      zoomBoth((v) => v.setScale(v.scale * 1.15));
       return updateZoom();
     case 'zoom-out':
-      viewer.setScale(viewer.scale / 1.15);
+      zoomBoth((v) => v.setScale(v.scale / 1.15));
       return updateZoom();
     case 'zoom-fit':
-      viewer.fitWidth();
+      zoomBoth((v) => v.fitWidth());
       return updateZoom();
     case 'toggle-sidebar':
       return void document.body.classList.toggle('sidebar-hidden');
@@ -102,7 +111,7 @@ bus.on('document:updated', ({ doc }) => {
   showDocTitle(doc);
 });
 
-const ctx: RendererContext = { api, bus, viewer, currentDoc: () => current, openPath };
+const ctx: RendererContext = { api, bus, viewer, koViewer, currentDoc: () => current, openPath };
 for (const m of modules) m.setup(ctx);
 
 // 버튼
@@ -112,15 +121,17 @@ document.querySelectorAll<HTMLElement>('[data-cmd]').forEach((b) =>
 window.menu.onCommand(command);
 
 // Ctrl + 마우스 휠 확대
-viewer.container.addEventListener(
-  'wheel',
-  (e) => {
-    if (!e.ctrlKey) return;
-    e.preventDefault();
-    command(e.deltaY < 0 ? 'zoom-in' : 'zoom-out');
-  },
-  { passive: false },
-);
+for (const v of [viewer, koViewer]) {
+  v.container.addEventListener(
+    'wheel',
+    (e) => {
+      if (!e.ctrlKey) return;
+      e.preventDefault();
+      command(e.deltaY < 0 ? 'zoom-in' : 'zoom-out');
+    },
+    { passive: false },
+  );
+}
 
 // 끌어다 놓기
 document.addEventListener('dragover', (e) => e.preventDefault());

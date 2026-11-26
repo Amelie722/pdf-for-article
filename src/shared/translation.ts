@@ -1,0 +1,77 @@
+// 3단계 논문 번역: 화면(추출)·main(번역·렌더링)이 함께 쓰는 데이터 형태.
+import type { NormRect, UsageTotal } from './types';
+
+/** 문장 하나: 번역 단위. rects는 원문 쪽에서의 위치 (페이지 대비 비율, 왼쪽 위 기준) */
+export interface TSentence {
+  id: string;
+  text: string;
+  rects: NormRect[];
+}
+
+/** refs: 참고문헌, front: 첫 쪽 초록 위의 학술지 머리말·저자·소속 */
+export type SkipReason = 'refs' | 'math' | 'short' | 'url' | 'front';
+
+/** 문단·제목·캡션 등 한 덩어리. 좌표는 PDF 단위(pt, 왼쪽 아래 기준) */
+export interface TBlock {
+  id: string;
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  /** 대표 글자 크기 (pt) */
+  size: number;
+  sentences: TSentence[];
+  /** 번역하지 않는 블록 */
+  skip?: SkipReason;
+  /** 블록 뒤 배경색 [r, g, b] (0~1). 원문을 덮을 때 이 색을 쓴다 (없으면 흰색) */
+  bg?: [number, number, number];
+}
+
+export interface TPage {
+  /** 1부터 */
+  page: number;
+  /** viewBox [x0, y0, x1, y1] */
+  view: [number, number, number, number];
+  blocks: TBlock[];
+}
+
+export interface GlossaryEntry {
+  term: string;
+  /** 원문 유지면 term과 같게, 아니면 '한글(원문)' 등 */
+  ko: string;
+}
+
+export type TranslationStatus = 'none' | 'glossary' | 'review' | 'translating' | 'rendering' | 'done' | 'canceled' | 'error';
+
+export interface TranslationInfo {
+  docId: string;
+  status: TranslationStatus;
+  totalPages: number;
+  donePages: number;
+  /** 번역본 파일 경로 (done일 때) */
+  outPath: string;
+  glossary: GlossaryEntry[];
+  error?: string;
+  usage: UsageTotal;
+}
+
+/** 문장 하나의 원문·번역 위치 (하이라이트 연결용) */
+export interface SentenceLink {
+  id: string;
+  page: number;
+  orig: NormRect[];
+  ko: NormRect[];
+  text: string;
+  koText: string;
+}
+
+export interface OpenedTranslation {
+  data: Uint8Array;
+  links: SentenceLink[];
+  outPath: string;
+}
+
+export interface TranslateOptions {
+  /** 참고문헌 목록은 번역하지 않음 (기본 true) */
+  excludeRefs: boolean;
+}

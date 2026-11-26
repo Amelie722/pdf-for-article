@@ -1,3 +1,5 @@
+import type { GlossaryEntry, OpenedTranslation, TPage, TranslateOptions, TranslationInfo } from './translation';
+
 // main과 renderer가 함께 쓰는 데이터 형태.
 // 기능을 추가할 때는 여기에 타입을 먼저 정의한다.
 
@@ -34,7 +36,13 @@ export interface Annotation {
   rects: NormRect[];
   createdAt: string;
   updatedAt: string;
+  /** 원문(orig) 또는 번역본(ko) 위의 표시. 예전 주석은 orig */
+  side?: AnnotationSide;
+  /** 원문·번역 양쪽에 함께 만든 주석 묶음. 색·메모·삭제가 함께 바뀐다 */
+  linkId?: string | null;
 }
+
+export type AnnotationSide = 'orig' | 'ko';
 
 export type NewAnnotation = Omit<Annotation, 'id' | 'createdAt' | 'updatedAt'>;
 export type AnnotationPatch = Partial<Pick<Annotation, 'color' | 'note' | 'kind'>>;
@@ -256,6 +264,19 @@ export interface Api {
   docUsage(docId: string): Promise<UsageTotal>;
   /** 기간·논문·종류별 사용량 */
   usageSummary(): Promise<UsageSummary>;
+
+  // 3단계: 논문 번역
+  translationInfo(docId: string): Promise<TranslationInfo>;
+  /** 추출한 쪽·블록을 넘기면 용어집을 만들어 돌려준다 (status: review) */
+  prepareTranslation(docId: string, pages: TPage[], opts: TranslateOptions): Promise<TranslationInfo>;
+  /** 용어집을 확정하고 번역 시작 (이미 번역한 쪽은 건너뜀). 진행은 onTranslationEvent로 */
+  startTranslation(docId: string, glossary: GlossaryEntry[]): Promise<void>;
+  cancelTranslation(docId: string): Promise<void>;
+  /** 번역본 PDF와 문장 위치 */
+  openTranslation(docId: string): Promise<OpenedTranslation | null>;
+  /** 번역 기록·번역본 삭제 */
+  deleteTranslation(docId: string): Promise<void>;
+  onTranslationEvent(cb: (info: TranslationInfo) => void): void;
   clearChat(docId: string): Promise<void>;
   /** 답변은 onAskEvent로 조금씩 온다 */
   ask(req: AskRequest): Promise<void>;
@@ -302,6 +323,13 @@ export const Channels = {
   chatHistory: 'ask:history',
   docUsage: 'usage:doc',
   usageSummary: 'usage:summary',
+  translationInfo: 'translate:info',
+  prepareTranslation: 'translate:prepare',
+  startTranslation: 'translate:start',
+  cancelTranslation: 'translate:cancel',
+  openTranslation: 'translate:open',
+  deleteTranslation: 'translate:delete',
+  translationEvent: 'translate:event',
   clearChat: 'ask:clear',
   ask: 'ask:send',
   cancelAsk: 'ask:cancel',

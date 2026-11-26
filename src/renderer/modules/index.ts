@@ -6,6 +6,7 @@ import { collectionModule } from './collection';
 import { libraryModule } from './library';
 import { paperModule } from './paper';
 import { settingsModule } from './settings';
+import { translateModule } from './translate';
 import type { RendererModule } from './types';
 
-export const modules: RendererModule[] = [libraryModule, annotationsModule, collectionModule, paperModule, settingsModule, askModule, citeModule];
+export const modules: RendererModule[] = [libraryModule, annotationsModule, collectionModule, paperModule, settingsModule, askModule, citeModule, translateModule];

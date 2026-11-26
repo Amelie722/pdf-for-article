@@ -14,6 +14,8 @@ interface AnnRow {
   rects: string;
   created_at: string;
   updated_at: string;
+  side?: string;
+  link_id?: string | null;
   file_name?: string;
   path?: string;
 }
@@ -29,6 +31,8 @@ const toAnnotation = (r: AnnRow): Annotation => ({
   rects: JSON.parse(r.rects),
   createdAt: r.created_at,
   updatedAt: r.updated_at,
+  side: r.side === 'ko' ? 'ko' : 'orig',
+  linkId: r.link_id ?? null,
 });
 
 export const annotationsModule: MainModule = {
@@ -60,9 +64,9 @@ export const annotationsModule: MainModule = {
       const id = randomUUID();
       const now = new Date().toISOString();
       db.run(
-        `INSERT INTO annotations (id, doc_id, page, kind, color, text, note, rects, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [id, a.docId, a.page, a.kind, a.color, a.text, a.note, JSON.stringify(a.rects), now, now],
+        `INSERT INTO annotations (id, doc_id, page, kind, color, text, note, rects, created_at, updated_at, side, link_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [id, a.docId, a.page, a.kind, a.color, a.text, a.note, JSON.stringify(a.rects), now, now, a.side ?? 'orig', a.linkId ?? null],
       );
       return byId(id);
     });
@@ -70,18 +74,22 @@ export const annotationsModule: MainModule = {
     handle(Channels.updateAnnotation, (_e, id: string, patch: AnnotationPatch) => {
       const cur = byId(id);
       const next = { ...cur, ...patch };
-      db.run('UPDATE annotations SET color = ?, note = ?, kind = ?, updated_at = ? WHERE id = ?', [
+      // 원문·번역에 함께 만든 주석이면 짝도 같이 바꾼다
+      const where = cur.linkId ? 'link_id = ?' : 'id = ?';
+      db.run(`UPDATE annotations SET color = ?, note = ?, kind = ?, updated_at = ? WHERE ${where}`, [
         next.color,
         next.note,
         next.kind,
         new Date().toISOString(),
-        id,
+        cur.linkId ?? id,
       ]);
       return byId(id);
     });
 
     handle(Channels.deleteAnnotation, (_e, id: string) => {
-      db.run('DELETE FROM annotations WHERE id = ?', [id]);
+      const link = db.get<{ link_id: string | null }>('SELECT link_id FROM annotations WHERE id = ?', [id])?.link_id;
+      if (link) db.run('DELETE FROM annotations WHERE link_id = ?', [link]);
+      else db.run('DELETE FROM annotations WHERE id = ?', [id]);
     });
   },
 };

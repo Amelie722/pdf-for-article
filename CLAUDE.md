@@ -13,8 +13,16 @@
   - 자동 테스트는 환경변수 `PAPER_READER_DATA_DIR`로 임시 데이터 폴더를 쓴다 (개발 모드에서만 적용). 개발 모드 기본 데이터는 `%APPDATA%\PaperReader-dev`.
   - 앱 CSP 때문에 Playwright `waitForFunction`은 안 된다. `evaluate`를 반복 호출해 기다린다.
 - Claude API 키는 main의 `settings-store.ts`에서 safeStorage로 암호화 저장하고, 화면(renderer)으로 절대 보내지 않는다. API 호출은 `main/modules/ask.ts`에서만 한다.
+- Claude 연결은 두 가지: Claude Code(구독, 기본) / API 키. Claude Code는 셸 없이 인자 배열로 실행하고, 도구·MCP·설정 파일을 끄고(`--tools ""` 등), `cleanEnv()`로 CLAUDE_*/ANTHROPIC_* 환경 변수를 넘기지 않는다.
+  - 질문: `main/claude-session.ts`가 논문별 세션을 이어 쓴다(stream-json, `--resume`). 세션 ID는 `claude_sessions` 테이블.
+  - 용어집·번역: `main/claude-complete.ts`의 한 번 호출.
+  - 사용량은 `usage-store.ts`의 `recordUsage`로 모두 기록한다 (종류: ask/glossary/translate).
+- 3단계 번역: 화면 `translate-extract.ts`(블록·문장·위치 추출) → main `modules/translate.ts`(용어집·쪽 단위 번역, 쪽별 저장) → `translate-render.ts`(pdf-lib로 원본 위에 덮어 그리기, 한글 글꼴은 Windows 맑은 고딕). 문장 위치(`SentenceLink`)로 원문·번역 주석을 `link_id`로 묶는다.
+- Windows Git Bash의 heredoc 안 Python 문자열에서 `
+`·``가 깨질 수 있다. 소스에 이스케이프가 든 코드를 넣을 때는 Edit 도구를 쓴다.
 
 ## 로드맵
 1. (완료 v0.1.0) 리더, 하이라이트·메모, 모아보기
 2. (구현 v0.2.0) 논문 감지 → 논문 모드, `제1저자(연도)_제목.pdf` 이름 변경, 논문 폴더 이동, 컬렉션(라이브러리), Claude 질문 패널
-3. `(KO)` 번역본: 그림·표 안 글자 포함, 학술·고유 용어 원문 유지, 사용자 Claude API 키
+3. (구현 중 v0.3.0) `(KO)` 번역본: 레이아웃 유지, 용어집, 원문·번역 나란히 보기, 양쪽 연결 하이라이트·메모
+   - 다음: 그림 속 이미지 글자(OCR) 번역, Noto Sans KR 같은 OFL 글꼴 포함

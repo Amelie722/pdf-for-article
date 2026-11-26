@@ -89,6 +89,26 @@ const MIGRATIONS: string[] = [
    );
    CREATE INDEX idx_usage_at ON usage(at);
    CREATE INDEX idx_usage_doc ON usage(doc_id);`,
+  // v5: 3단계 번역 — 번역 작업(용어집·추출 결과·문장 위치), 쪽별 번역 결과, 양쪽 연결 주석
+  `CREATE TABLE translations (
+     doc_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+     status TEXT NOT NULL,
+     options TEXT NOT NULL DEFAULT '{}',
+     pages TEXT NOT NULL DEFAULT '[]',
+     glossary TEXT NOT NULL DEFAULT '[]',
+     out_path TEXT NOT NULL DEFAULT '',
+     links TEXT NOT NULL DEFAULT '[]',
+     error TEXT NOT NULL DEFAULT '',
+     updated_at TEXT NOT NULL
+   );
+   CREATE TABLE translation_pages (
+     doc_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+     page INTEGER NOT NULL,
+     result TEXT NOT NULL,
+     PRIMARY KEY (doc_id, page)
+   );
+   ALTER TABLE annotations ADD COLUMN side TEXT NOT NULL DEFAULT 'orig';
+   ALTER TABLE annotations ADD COLUMN link_id TEXT;`,
 ];
 
 export class Db {

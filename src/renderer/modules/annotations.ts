@@ -1,8 +1,10 @@
 // 하이라이트·메모: 글자 선택 → 색 선택 또는 메모 → 저장, 페이지 위에 표시, 오른쪽 목록.
-import type { Annotation, NormRect } from '../../shared/types';
+// 번역본이 열려 있으면 원문·번역 양쪽 보기 모두에서 쓸 수 있고, 한쪽에 만들면 다른 쪽 같은 문장에도 함께 만든다(연결 묶음).
+import type { SentenceLink } from '../../shared/translation';
+import type { Annotation, AnnotationSide, NormRect } from '../../shared/types';
 import { el, escapeHtml, openNoteEditor, showSidebarTab } from '../ui';
 import type { RendererContext, RendererModule } from './types';
-import type { PageView } from './viewer';
+import type { PageView, PdfViewer } from './viewer';
 
 export const COLORS = [
   { id: 'yellow', value: '#ffd54f', label: '노랑' },
@@ -77,14 +79,26 @@ function readSelection(pages: PageView[]): PageSelection[] {
   return result;
 }
 
+/** 두 사각형이 의미 있게 겹치는지 (선택이 문장의 일부만 덮어도 그 문장으로 본다) */
+const overlaps = (a: NormRect, b: NormRect) => {
+  const w = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+  const h = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+  return w > 0.002 && h > Math.min(a.h, b.h) * 0.4;
+};
+
+const other = (s: AnnotationSide): AnnotationSide => (s === 'orig' ? 'ko' : 'orig');
+
 export const annotationsModule: RendererModule = {
   id: 'annotations',
   setup(ctx: RendererContext) {
-    const { api, bus, viewer } = ctx;
+    const { api, bus } = ctx;
+    const viewers: Record<AnnotationSide, PdfViewer> = { orig: ctx.viewer, ko: ctx.koViewer };
     let items: Annotation[] = [];
+    let links: SentenceLink[] = [];
     const listEl = document.getElementById('annotation-list')!;
     const countEl = document.getElementById('annotation-count')!;
     const toolbar = document.getElementById('selection-toolbar')!;
+    const sideOf = (a: Annotation): AnnotationSide => a.side ?? 'orig';
 
     // ---- 선택 도구막대 ----
     toolbar.innerHTML =
@@ -96,43 +110,53 @@ export const annotationsModule: RendererModule = {
     toolbar.addEventListener('mousedown', (e) => e.preventDefault()); // 선택 유지
 
     let pending: PageSelection[] = [];
+    let pendingSide: AnnotationSide = 'orig';
     const hideToolbar = () => {
       toolbar.hidden = true;
       pending = [];
     };
 
-    viewer.container.addEventListener('mouseup', () => {
-      setTimeout(() => {
-        pending = readSelection(viewer.pages);
-        if (!pending.length) return hideToolbar();
-        const r = window.getSelection()!.getRangeAt(0).getBoundingClientRect();
-        toolbar.hidden = false;
-        const tw = toolbar.offsetWidth;
-        toolbar.style.left = `${Math.max(8, Math.min(window.innerWidth - tw - 8, r.left + r.width / 2 - tw / 2))}px`;
-        toolbar.style.top = `${r.bottom + 8 > window.innerHeight - 50 ? r.top - 48 : r.bottom + 8}px`;
-      }, 0);
-    });
-    viewer.container.addEventListener('scroll', hideToolbar);
+    for (const side of ['orig', 'ko'] as const) {
+      const v = viewers[side];
+      v.container.addEventListener('mouseup', () => {
+        setTimeout(() => {
+          pending = readSelection(v.pages);
+          pendingSide = side;
+          if (!pending.length) return hideToolbar();
+          const r = window.getSelection()!.getRangeAt(0).getBoundingClientRect();
+          toolbar.hidden = false;
+          const tw = toolbar.offsetWidth;
+          toolbar.style.left = `${Math.max(8, Math.min(window.innerWidth - tw - 8, r.left + r.width / 2 - tw / 2))}px`;
+          toolbar.style.top = `${r.bottom + 8 > window.innerHeight - 50 ? r.top - 48 : r.bottom + 8}px`;
+        }, 0);
+      });
+      v.container.addEventListener('scroll', hideToolbar);
+    }
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') hideToolbar();
     });
+
+    /** 선택한 사각형과 겹치는 문장들 → 반대쪽 위치·글자 */
+    const counterpart = (side: AnnotationSide, page: number, rects: NormRect[]) => {
+      const hit = links.filter((l) => l.page === page && l[side].some((a) => rects.some((b) => overlaps(a, b))));
+      const target = other(side);
+      const outRects = hit.flatMap((l) => l[target]);
+      return outRects.length ? { rects: mergeRects(outRects), text: hit.map((l) => (target === 'ko' ? l.koText : l.text)).join(' ') } : null;
+    };
 
     const create = async (color: string, note: string) => {
       const doc = ctx.currentDoc();
       if (!doc) return;
       const sel = pending;
+      const side = pendingSide;
       hideToolbar();
       window.getSelection()?.removeAllRanges();
       for (const s of sel) {
-        await api.addAnnotation({
-          docId: doc.id,
-          page: s.page.index,
-          kind: note ? 'note' : 'highlight',
-          color,
-          text: s.text,
-          note,
-          rects: s.rects,
-        });
+        const kind = note ? 'note' : 'highlight';
+        const pair = links.length ? counterpart(side, s.page.index, s.rects) : null;
+        const linkId = pair ? crypto.randomUUID() : null;
+        await api.addAnnotation({ docId: doc.id, page: s.page.index, kind, color, text: s.text, note, rects: s.rects, side, linkId });
+        if (pair) await api.addAnnotation({ docId: doc.id, page: s.page.index, kind, color, text: pair.text, note, rects: pair.rects, side: other(side), linkId });
       }
       bus.emit('annotations:changed', { docId: doc.id });
     };
@@ -150,20 +174,22 @@ export const annotationsModule: RendererModule = {
       }
       if (btn.dataset.action === 'note') {
         const sel = pending;
+        const side = pendingSide;
         const quote = sel.map((s) => s.text).join(' ');
         hideToolbar();
         const note = await openNoteEditor({ quote, initial: '' });
         if (note !== null && note.trim()) {
           pending = sel;
+          pendingSide = side;
           await create(COLORS[0].value, note.trim());
         }
       }
     });
 
     // ---- 페이지 위 하이라이트 ----
-    const drawPage = (page: PageView) => {
-      page.hlLayer.innerHTML = '';
-      for (const a of items.filter((x) => x.page === page.index)) {
+    const drawPage = (side: AnnotationSide) => (page: PageView) => {
+      page.hlLayer.querySelectorAll('.hl:not(.hl-cite)').forEach((n) => n.remove());
+      for (const a of items.filter((x) => x.page === page.index && sideOf(x) === side)) {
         a.rects.forEach((r, i) => {
           const d = el('div', { class: 'hl' + (a.kind === 'note' ? ' hl-note' : '') });
           d.dataset.id = a.id;
@@ -173,22 +199,33 @@ export const annotationsModule: RendererModule = {
         });
       }
     };
-    viewer.onPageCreated(drawPage);
+    viewers.orig.onPageCreated(drawPage('orig'));
+    viewers.ko.onPageCreated(drawPage('ko'));
+    const redraw = () => {
+      for (const side of ['orig', 'ko'] as const) viewers[side].pages.forEach(drawPage(side));
+    };
+
+    /** 목록에 보이는 카드: 연결 묶음은 원문 쪽 하나만 */
+    const cardItems = () => items.filter((a) => sideOf(a) === 'orig' || !a.linkId || !items.some((b) => b.linkId === a.linkId && sideOf(b) === 'orig'));
+    const cardFor = (a: Annotation) => (a.linkId ? cardItems().find((c) => c.linkId === a.linkId) : a) ?? a;
 
     // 하이라이트 위를 클릭하면 목록에서 해당 항목을 보여준다
-    viewer.container.addEventListener('click', (e) => {
-      if (!window.getSelection()?.isCollapsed) return;
-      const pageDiv = (e.target as HTMLElement).closest('.page') as HTMLElement | null;
-      if (!pageDiv) return;
-      const page = viewer.pages[Number(pageDiv.dataset.page) - 1];
-      const box = pageDiv.getBoundingClientRect();
-      const px = (e.clientX - box.left) / box.width;
-      const py = (e.clientY - box.top) / box.height;
-      const hit = items.find(
-        (a) => a.page === page.index && a.rects.some((r) => px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h),
-      );
-      if (hit) focusCard(hit.id);
-    });
+    for (const side of ['orig', 'ko'] as const) {
+      const v = viewers[side];
+      v.container.addEventListener('click', (e) => {
+        if (!window.getSelection()?.isCollapsed) return;
+        const pageDiv = (e.target as HTMLElement).closest('.page') as HTMLElement | null;
+        if (!pageDiv) return;
+        const page = v.pages[Number(pageDiv.dataset.page) - 1];
+        const box = pageDiv.getBoundingClientRect();
+        const px = (e.clientX - box.left) / box.width;
+        const py = (e.clientY - box.top) / box.height;
+        const hit = items.find(
+          (a) => sideOf(a) === side && a.page === page.index && a.rects.some((r) => px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h),
+        );
+        if (hit) focusCard(cardFor(hit).id);
+      });
+    }
 
     const focusCard = (id: string) => {
       showSidebarTab('notes');
@@ -202,25 +239,29 @@ export const annotationsModule: RendererModule = {
 
     // ---- 오른쪽 목록 ----
     const renderList = () => {
-      countEl.textContent = String(items.length);
-      if (!items.length) {
+      const cards = cardItems();
+      countEl.textContent = String(cards.length);
+      if (!cards.length) {
         listEl.innerHTML = `<p class="empty">글자를 드래그해서 선택하면<br>하이라이트·메모를 남길 수 있습니다.</p>`;
         return;
       }
-      listEl.innerHTML = items
-        .map(
-          (a) => `
+      listEl.innerHTML = cards
+        .map((a) => {
+          const pair = a.linkId ? items.find((b) => b.linkId === a.linkId && b.id !== a.id) : undefined;
+          const tag = pair ? '<span class="side-tag" title="원문·번역 양쪽에 함께 표시됨">원문↔번역</span>' : sideOf(a) === 'ko' ? '<span class="side-tag">번역본</span>' : '';
+          return `
         <article class="card" data-id="${a.id}" style="--c:${a.color}">
-          <header><span class="page-tag">p.${a.page}</span>${a.kind === 'note' ? '<span class="kind-tag">메모</span>' : ''}
+          <header><span class="page-tag">p.${a.page}</span>${a.kind === 'note' ? '<span class="kind-tag">메모</span>' : ''}${tag}
             <span class="spacer"></span>
             ${COLORS.map((c) => `<button class="mini-swatch" data-act="color" data-color="${c.value}" style="background:${c.value}" title="${c.label}"></button>`).join('')}
             <button class="icon" data-act="edit" title="메모 편집">✎</button>
             <button class="icon" data-act="delete" title="삭제">🗑</button>
           </header>
           <blockquote>${escapeHtml(a.text)}</blockquote>
+          ${pair && sideOf(pair) === 'ko' ? `<blockquote class="ko-quote">${escapeHtml(pair.text)}</blockquote>` : ''}
           ${a.note ? `<p class="note">${escapeHtml(a.note)}</p>` : ''}
-        </article>`,
-        )
+        </article>`;
+        })
         .join('');
     };
 
@@ -232,7 +273,7 @@ export const annotationsModule: RendererModule = {
       if (!a) return;
       const act = target.closest<HTMLElement>('button')?.dataset.act;
       if (act === 'delete') {
-        if (!confirm('이 항목을 삭제할까요?')) return;
+        if (!confirm(a.linkId ? '이 항목을 원문·번역 양쪽에서 삭제할까요?' : '이 항목을 삭제할까요?')) return;
         await api.deleteAnnotation(a.id);
       } else if (act === 'color') {
         await api.updateAnnotation(a.id, { color: target.dataset.color! });
@@ -241,7 +282,9 @@ export const annotationsModule: RendererModule = {
         if (note === null) return;
         await api.updateAnnotation(a.id, { note: note.trim(), kind: note.trim() ? 'note' : 'highlight' });
       } else {
-        viewer.scrollTo(a.page, a.rects[0]?.y ?? 0);
+        const v = viewers[sideOf(a)];
+        if (v.pdf && document.body.dataset.split !== (sideOf(a) === 'orig' ? 'ko' : 'orig')) v.scrollTo(a.page, a.rects[0]?.y ?? 0);
+        else viewers.orig.scrollTo(a.page, a.rects[0]?.y ?? 0);
         return;
       }
       bus.emit('annotations:changed', { docId: a.docId });
@@ -251,11 +294,26 @@ export const annotationsModule: RendererModule = {
       const doc = ctx.currentDoc();
       items = doc ? await api.listAnnotations(doc.id) : [];
       renderList();
-      for (const p of viewer.pages) drawPage(p);
+      redraw();
     };
 
-    bus.on('document:opened', reload);
-    bus.on('document:closed', reload);
+    bus.on('document:opened', () => {
+      links = [];
+      void reload();
+    });
+    bus.on('document:closed', () => {
+      links = [];
+      void reload();
+    });
+    bus.on('translation:loaded', ({ docId, links: l }) => {
+      if (ctx.currentDoc()?.id !== docId) return;
+      links = l;
+      redraw();
+    });
+    bus.on('translation:cleared', () => {
+      links = [];
+      void reload();
+    });
     bus.on('annotations:changed', ({ docId }) => {
       if (ctx.currentDoc()?.id === docId) void reload();
     });

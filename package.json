@@ -1,7 +1,7 @@
 {
   "name": "pdf-for-article",
   "productName": "논문 리더",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "논문 전용 PDF 리더: 하이라이트, 메모, 서지관리, 번역",
   "main": "dist/main/main.js",
   "author": "Amelie722",

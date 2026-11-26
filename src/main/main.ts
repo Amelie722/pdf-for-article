@@ -82,6 +82,7 @@ function buildMenu(): void {
           { label: '하이라이트·메모 모아보기', accelerator: 'CmdOrCtrl+Shift+A', click: send('collection') },
           { label: '서지 정보·논문 모드', accelerator: 'CmdOrCtrl+I', click: send('paper-info') },
           { label: 'Claude에게 질문', accelerator: 'CmdOrCtrl+K', click: send('ask') },
+          { label: '논문 전체 번역', accelerator: 'CmdOrCtrl+T', click: send('translate') },
           { type: 'separator' },
           { label: '개발자 도구', role: 'toggleDevTools' },
         ],
