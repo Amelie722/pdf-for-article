@@ -126,10 +126,15 @@ function skipReason(text: string): SkipReason | undefined {
   return undefined;
 }
 
-export async function extractForTranslation(pdf: PDFDocumentProxy, opts: { excludeRefs: boolean }): Promise<TPage[]> {
+export async function extractForTranslation(
+  pdf: PDFDocumentProxy,
+  opts: { excludeRefs: boolean },
+  onProgress?: (page: number, total: number) => void,
+): Promise<TPage[]> {
   const pages: TPage[] = [];
   let inRefs = false;
   for (let p = 1; p <= pdf.numPages; p++) {
+    onProgress?.(p, pdf.numPages);
     const page = await pdf.getPage(p);
     const vp = page.getViewport({ scale: 1 });
     const [vx0, vy0, vx1, vy1] = vp.viewBox as [number, number, number, number];

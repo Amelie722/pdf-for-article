@@ -287,3 +287,15 @@ body[data-split="ko"] #viewer { display: none; }
 .tr-err { white-space: pre-wrap; font-size: 11px; color: #8a1c13; max-height: 120px; overflow: auto; background: #fdecea; padding: 6px 8px; border-radius: 6px; }
 .card .ko-quote { border-left: 3px solid #c5d6f7; padding-left: 8px; color: #1f3b70; }
 .side-tag { font-size: 11px; background: #e8f0fe; color: #1a4fb8; border-radius: 4px; padding: 0 5px; }
+
+/* ---- 번역 진행 ---- */
+.tr-steps { list-style: none; padding: 0; margin: 8px 0; display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.tr-steps li.done { color: #1b5e20; }
+.tr-steps li.now { color: var(--accent); font-weight: 700; }
+.tr-line { font-size: 13px; margin: 4px 0; }
+.tr-meta { font-size: 12px; color: var(--muted); margin: 2px 0 8px; }
+.tr-progress.indeterminate > div { width: 30% !important; animation: tr-slide 1.3s ease-in-out infinite; }
+@keyframes tr-slide { 0% { margin-left: -30%; } 100% { margin-left: 100%; } }
+#btn-translate { position: relative; overflow: hidden; }
+#btn-translate.busy::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: var(--pct, 0%); background: var(--accent); transition: width .4s; }
+#btn-translate.busy.indeterminate::after { width: 30%; animation: tr-slide 1.3s ease-in-out infinite; }

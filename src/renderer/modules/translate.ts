@@ -77,16 +77,31 @@ export const translateModule: RendererModule = {
       const tok = fmtTokens(u.input + u.output + u.cacheRead + u.cacheWrite);
       return `지금까지 토큰 ${tok} · ${provider === 'cli' ? `API였다면 약 ${fmtUsd(u.costUsd)}` : `약 ${fmtUsd(u.costUsd)}`}`;
     };
+    /** 전체 진행률(0~1): 문장 수 기준. 실시간 정보가 없으면 쪽 수 기준 */
+    const fraction = (i: TranslationInfo) =>
+      i.live?.stage === 'translate' && i.live.sentTotal ? i.live.sentDone / i.live.sentTotal : i.totalPages ? i.donePages / i.totalPages : 0;
+    const fmtTime = (ms: number) => {
+      const s = Math.max(0, Math.round(ms / 1000));
+      return s >= 3600 ? `${Math.floor(s / 3600)}시간 ${Math.floor((s % 3600) / 60)}분` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+    };
+    /** 본문 추출은 화면에서 하므로 여기서 따로 센다 */
+    let extracting: { page: number; total: number; startedAt: number } | null = null;
+
     const updateButton = () => {
       const i = info;
-      btn.classList.toggle('busy', !!i && ['glossary', 'translating', 'rendering'].includes(i.status));
-      btn.textContent =
-        !i || i.status === 'none'
+      const busy = !!extracting || (!!i && ['glossary', 'translating', 'rendering'].includes(i.status));
+      btn.classList.toggle('busy', busy);
+      const pct = i ? Math.round(fraction(i) * 100) : 0;
+      btn.style.setProperty('--pct', `${i?.status === 'translating' ? pct : 0}%`);
+      btn.classList.toggle('indeterminate', !!extracting || i?.status === 'glossary' || i?.status === 'rendering');
+      btn.textContent = extracting
+        ? '번역 준비 중…'
+        : !i || i.status === 'none'
           ? '번역'
           : i.status === 'translating'
-            ? `번역 ${i.donePages}/${i.totalPages}`
+            ? `번역 ${pct}%`
             : i.status === 'glossary'
-              ? '번역 준비 중…'
+              ? '용어집 만드는 중…'
               : i.status === 'rendering'
                 ? '번역본 만드는 중…'
                 : i.status === 'review'
@@ -94,9 +109,52 @@ export const translateModule: RendererModule = {
                   : i.status === 'done'
                     ? '번역 ✓'
                     : i.status === 'canceled'
-                      ? `번역 (멈춤 ${i.donePages}/${i.totalPages})`
+                      ? `번역 (멈춤 ${pct}%)`
                       : '번역 (오류)';
+      btn.title = busy ? '눌러서 진행 상황 보기' : '논문 전체 번역 (Ctrl+T)';
     };
+
+    /** 단계 목록 + 막대 + 숫자 */
+    const progressHtml = (i: TranslationInfo) => {
+      const stage = extracting ? 'extract' : i.status === 'glossary' ? 'glossary' : i.status === 'rendering' ? 'render' : i.status === 'translating' ? 'translate' : '';
+      const order = ['extract', 'glossary', 'translate', 'render'];
+      const idx = order.indexOf(stage);
+      const names = ['① 본문 분석', '② 용어집 만들기', '③ 쪽 번역', '④ 번역본 PDF 만들기'];
+      const steps = order
+        .map((s, k) => `<li class="${k < idx ? 'done' : k === idx ? 'now' : ''}">${k < idx ? '✓' : k === idx ? '●' : '○'} ${names[k]}</li>`)
+        .join('');
+      const startedAt = extracting?.startedAt ?? i.live?.stageStartedAt ?? Date.now();
+      let bar = '<div class="tr-progress indeterminate"><div></div></div>';
+      let line = '';
+      if (stage === 'extract' && extracting) {
+        const f = extracting.page / extracting.total;
+        bar = `<div class="tr-progress"><div style="width:${Math.round(f * 100)}%"></div></div>`;
+        line = `${extracting.page} / ${extracting.total}쪽 분석 중`;
+      } else if (stage === 'translate' || i.status === 'canceled' || i.status === 'error') {
+        const f = fraction(i);
+        bar = `<div class="tr-progress"><div style="width:${(f * 100).toFixed(1)}%"></div></div>`;
+        const l = i.live;
+        line = l && l.sentTotal
+          ? `${l.currentPage ? `${l.currentPage}쪽 번역 중 · ` : ''}문장 ${l.sentDone} / ${l.sentTotal} · <b>${Math.round(f * 100)}%</b>`
+          : `${i.donePages} / ${i.totalPages}쪽 · <b>${Math.round(f * 100)}%</b>`;
+      } else if (stage === 'glossary') {
+        line = '논문 앞부분을 읽고 핵심 용어를 고르는 중 (보통 20초~1분)';
+      } else if (stage === 'render') {
+        line = '번역문을 원본 레이아웃에 배치하는 중';
+      }
+      const timing = stage
+        ? `<span class="tr-elapsed" data-since="${startedAt}">경과 ${fmtTime(Date.now() - startedAt)}</span>${
+            stage === 'translate' && i.live?.etaMs != null ? ` · 남은 시간 약 ${fmtTime(i.live.etaMs)}` : stage === 'translate' ? ' · 남은 시간 계산 중…' : ''}`
+        : '';
+      const tokens = usageText(i);
+      return `<ul class="tr-steps">${steps}</ul>${bar}<p class="tr-line">${line}</p><p class="tr-meta">${timing}${tokens ? `${timing ? ' · ' : ''}${escapeHtml(tokens)}` : ''}</p>`;
+    };
+    // 경과 시간은 1초마다 다시 쓴다 (서버 이벤트가 없어도 움직이게)
+    setInterval(() => {
+      document.querySelectorAll<HTMLElement>('.tr-elapsed[data-since]').forEach((e) => {
+        e.textContent = `경과 ${fmtTime(Date.now() - Number(e.dataset.since))}`;
+      });
+    }, 1000);
 
     const button = (label: string, act: string, primary = false) =>
       `<button type="button" data-act="${act}"${primary ? ' class="primary"' : ''}>${label}</button>`;
@@ -116,8 +174,7 @@ export const translateModule: RendererModule = {
       const cost = provider === 'cli'
         ? '구독(Claude Code)으로 번역하며, 사용량은 구독 한도에서 차감됩니다. 긴 논문은 한도를 꽤 씁니다.'
         : 'API 키로 번역하며, 쓴 만큼 요금이 나갑니다.';
-      const pct = i.totalPages ? Math.round((i.donePages / i.totalPages) * 100) : 0;
-      const progress = `<div class="tr-progress"><div style="width:${pct}%"></div></div><p>${i.donePages} / ${i.totalPages}쪽 (${pct}%) ${escapeHtml(usageText(i))}</p>`;
+      const progress = progressHtml(i);
       let html = '';
       let acts = '';
       switch (i.status) {
@@ -129,7 +186,7 @@ export const translateModule: RendererModule = {
           acts = button('닫기', 'close') + button('번역 시작 (용어집 만들기)', 'prepare', true);
           break;
         case 'glossary':
-          html = `<p>본문을 분석해 용어집을 만드는 중입니다… (1분쯤 걸립니다)</p>`;
+          html = `<p>용어집을 만드는 중입니다. 다 되면 확인할 수 있게 보여 드립니다.</p>${progress}`;
           acts = button('닫기', 'close');
           break;
         case 'review':
@@ -192,10 +249,26 @@ export const translateModule: RendererModule = {
           return void refresh();
         }
         const excludeRefs = body.querySelector<HTMLInputElement>('[name=excludeRefs]')?.checked ?? true;
-        body.innerHTML = '<p>본문을 분석하는 중입니다…</p>';
-        actions.innerHTML = '';
-        const pages = await extractForTranslation(viewer.pdf!, { excludeRefs });
-        info = { ...info!, status: 'glossary' };
+        extracting = { page: 0, total: viewer.pdf!.numPages, startedAt: Date.now() };
+        const showExtract = () => {
+          updateButton();
+          if (dlg.open) {
+            body.innerHTML = `<p>본문을 분석하는 중입니다.</p>${progressHtml(info!)}`;
+            actions.innerHTML = button('닫기', 'close');
+          }
+        };
+        showExtract();
+        let pages;
+        try {
+          pages = await extractForTranslation(viewer.pdf!, { excludeRefs }, (page, total) => {
+            extracting = { ...extracting!, page, total };
+            showExtract();
+          });
+        } finally {
+          extracting = null;
+        }
+        info = { ...info!, status: 'glossary', live: { stage: 'glossary', stageStartedAt: Date.now(), sentDone: 0, sentTotal: 0, currentPage: 0, etaMs: null } };
+        updateButton();
         renderDialog();
         info = await api.prepareTranslation(doc.id, pages, { excludeRefs });
         updateButton();

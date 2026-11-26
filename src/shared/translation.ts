@@ -43,6 +43,23 @@ export interface GlossaryEntry {
 
 export type TranslationStatus = 'none' | 'glossary' | 'review' | 'translating' | 'rendering' | 'done' | 'canceled' | 'error';
 
+/** 지금 하고 있는 단계 */
+export type TranslationStage = 'glossary' | 'translate' | 'render';
+
+/** 번역 중 실시간 진행 (작업 중일 때만) */
+export interface LiveProgress {
+  stage: TranslationStage;
+  /** 이 단계를 시작한 시각 (ms) */
+  stageStartedAt: number;
+  /** 번역을 끝낸 문장 수 / 전체 번역할 문장 수 */
+  sentDone: number;
+  sentTotal: number;
+  /** 지금 번역 중인 쪽 (1부터) */
+  currentPage: number;
+  /** 남은 예상 시간 (ms), 아직 모르면 null */
+  etaMs: number | null;
+}
+
 export interface TranslationInfo {
   docId: string;
   status: TranslationStatus;
@@ -53,6 +70,7 @@ export interface TranslationInfo {
   glossary: GlossaryEntry[];
   error?: string;
   usage: UsageTotal;
+  live?: LiveProgress;
 }
 
 /** 문장 하나의 원문·번역 위치 (하이라이트 연결용) */

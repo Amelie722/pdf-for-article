@@ -2,7 +2,8 @@
 import { existsSync } from 'node:fs';
 import { readFile, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
-import type { GlossaryEntry, OpenedTranslation, SentenceLink, TPage, TranslateOptions, TranslationInfo, TranslationStatus } from '../../shared/translation';
+import { Notification } from 'electron';
+import type { GlossaryEntry, LiveProgress, OpenedTranslation, SentenceLink, TPage, TranslateOptions, TranslationInfo, TranslationStatus } from '../../shared/translation';
 import { Channels } from '../../shared/types';
 import { CompleteError, extractJson, makeCompleter, type Completer } from '../claude-complete';
 import { loadApiKey, readSettings } from '../settings-store';
@@ -55,6 +56,9 @@ export const translateModule: MainModule = {
   id: 'translate',
   setup({ db, handle, getWindow }) {
     const jobs = new Map<string, { canceled: boolean; completer: Completer }>();
+    /** 작업 중 실시간 진행 (DB에는 저장하지 않음) */
+    const live = new Map<string, LiveProgress>();
+    let lastEmit = 0;
 
     const row = (docId: string) => db.get<Row>('SELECT * FROM translations WHERE doc_id = ?', [docId]);
     const setRow = (docId: string, patch: Partial<Omit<Row, 'doc_id'>>) => {
@@ -87,10 +91,33 @@ export const translateModule: MainModule = {
         glossary: JSON.parse(r.glossary),
         error: r.error || undefined,
         usage,
+        live: live.get(docId),
       };
     };
 
-    const emit = (docId: string) => getWindow()?.webContents.send(Channels.translationEvent, info(docId));
+    const emit = (docId: string) => {
+      const win = getWindow();
+      const i = info(docId);
+      win?.webContents.send(Channels.translationEvent, i);
+      // 작업 표시줄 아이콘 진행률 (용어집·PDF 만들기처럼 셀 수 없는 단계는 움직이는 막대)
+      if (!win) return;
+      const l = i.live;
+      if (!l) win.setProgressBar(-1);
+      else if (l.stage === 'translate' && l.sentTotal) win.setProgressBar(Math.min(1, l.sentDone / l.sentTotal));
+      else win.setProgressBar(2, { mode: 'indeterminate' });
+    };
+    /** 스트리밍 중에는 너무 자주 보내지 않는다 */
+    const emitSoon = (docId: string) => {
+      const now = Date.now();
+      if (now - lastEmit < 400) return;
+      lastEmit = now;
+      emit(docId);
+    };
+    const setLive = (docId: string, patch: Partial<LiveProgress> | null) => {
+      if (!patch) return void live.delete(docId);
+      const cur = live.get(docId) ?? { stage: 'glossary', stageStartedAt: Date.now(), sentDone: 0, sentTotal: 0, currentPage: 0, etaMs: null };
+      live.set(docId, { ...cur, ...patch });
+    };
 
     const completer = () => {
       const s = readSettings(db);
@@ -113,6 +140,7 @@ export const translateModule: MainModule = {
         return info(docId);
       }
       setRow(docId, { status: 'glossary', options: JSON.stringify(opts), pages: JSON.stringify(pages), error: '' });
+      setLive(docId, { stage: 'glossary', stageStartedAt: Date.now() });
       emit(docId);
       const sample = translatable(pages)
         .flatMap((p) => p.blocks.filter((b) => !b.skip).flatMap((b) => b.sentences.map((s) => s.text)))
@@ -129,6 +157,7 @@ export const translateModule: MainModule = {
       } catch (err) {
         setRow(docId, { status: 'error', error: err instanceof CompleteError ? `${err.message}\n${err.detail}` : String(err) });
       }
+      setLive(docId, null);
       emit(docId);
       return info(docId);
     });
@@ -141,11 +170,30 @@ export const translateModule: MainModule = {
       const { c, model, provider } = completer();
       const job = { canceled: false, completer: c };
       jobs.set(docId, job);
+      // 진행률은 문장 수 기준
+      const sentsOf = (p: TPage) => p.blocks.filter((b) => !b.skip).reduce((n, b) => n + b.sentences.length, 0);
+      const isDone = (p: TPage) => !!db.get('SELECT 1 AS x FROM translation_pages WHERE doc_id = ? AND page = ?', [docId, p.page]);
+      const sentTotal = pages.reduce((n, p) => n + sentsOf(p), 0);
+      let base = pages.filter(isDone).reduce((n, p) => n + sentsOf(p), 0);
+      const runStart = Date.now();
+      const startBase = base;
+      const progress = (done: number, page: number) => {
+        const madeThisRun = done - startBase;
+        const elapsed = Date.now() - runStart;
+        // 남은 시간: 이번에 번역한 속도로 계산 (조금 번역한 뒤부터)
+        const etaMs = madeThisRun >= 3 && elapsed > 5000 ? Math.round(((sentTotal - done) * elapsed) / madeThisRun) : null;
+        setLive(docId, { stage: 'translate', sentDone: done, sentTotal, currentPage: page, etaMs });
+      };
+      setLive(docId, { stage: 'translate', stageStartedAt: runStart, sentDone: base, sentTotal, currentPage: 0, etaMs: null });
+      emit(docId);
       try {
         for (const p of pages) {
           if (job.canceled) break;
-          if (db.get('SELECT 1 AS x FROM translation_pages WHERE doc_id = ? AND page = ?', [docId, p.page])) continue;
+          if (isDone(p)) continue;
           const sents = p.blocks.filter((b) => !b.skip).flatMap((b) => b.sentences.map((s) => ({ id: s.id, text: s.text })));
+          let pageDone = 0;
+          progress(base, p.page);
+          emit(docId);
           const result: Record<string, string> = {};
           // 쪽 안에서도 너무 길면 나눠 보낸다
           const chunks: (typeof sents)[] = [];
@@ -166,9 +214,15 @@ export const translateModule: MainModule = {
             for (;;) {
               if (job.canceled) break;
               try {
-                const res = await c.run(TRANSLATE_SYSTEM, `<glossary>\n${glossary}\n</glossary>\n<sentences>\n${JSON.stringify(chunk)}\n</sentences>`);
+                const res = await c.run(TRANSLATE_SYSTEM, `<glossary>\n${glossary}\n</glossary>\n<sentences>\n${JSON.stringify(chunk)}\n</sentences>`, (soFar) => {
+                  // 받은 글에서 "문장ID": 개수를 센다. 마지막 하나는 아직 쓰는 중이라 뺀다
+                  const n = (soFar.match(/"p\d+b\d+s\d+"\s*:/g) ?? []).length;
+                  progress(base + pageDone + Math.max(0, Math.min(chunk.length, n - 1)), p.page);
+                  emitSoon(docId);
+                });
                 record(docId, 'translate', model, provider, res.usage);
                 Object.assign(result, extractJson<Record<string, string>>(res.text));
+                pageDone += chunk.length;
                 break;
               } catch (err) {
                 if (job.canceled || ++attempt >= 2) throw err; // 한 번 더 시도
@@ -177,15 +231,22 @@ export const translateModule: MainModule = {
           }
           if (job.canceled) break;
           db.run('INSERT OR REPLACE INTO translation_pages (doc_id, page, result) VALUES (?, ?, ?)', [docId, p.page, JSON.stringify(result)]);
+          base += sentsOf(p);
+          progress(base, p.page);
           emit(docId);
         }
         if (job.canceled) {
           setRow(docId, { status: 'canceled' });
         } else {
           setRow(docId, { status: 'rendering' });
+          setLive(docId, { stage: 'render', stageStartedAt: Date.now(), etaMs: null });
           emit(docId);
           await render(docId);
           setRow(docId, { status: 'done', error: '' });
+          if (Notification.isSupported()) {
+            const doc = getDocument(db, docId);
+            new Notification({ title: '번역 완료', body: `${doc.fileName} 번역본을 만들었습니다.` }).show();
+          }
         }
       } catch (err) {
         setRow(docId, {
@@ -194,6 +255,7 @@ export const translateModule: MainModule = {
         });
       } finally {
         jobs.delete(docId);
+        setLive(docId, null);
         emit(docId);
       }
     };

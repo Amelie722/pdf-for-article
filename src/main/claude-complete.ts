@@ -19,7 +19,8 @@ export class CompleteError extends Error {
 }
 
 export interface Completer {
-  run(system: string, prompt: string): Promise<CompleteResult>;
+  /** onText: 답이 들어오는 동안 지금까지 받은 글 전체를 알려 준다 (진행률 계산용) */
+  run(system: string, prompt: string, onText?: (soFar: string) => void): Promise<CompleteResult>;
   /** 진행 중인 호출을 멈춘다 */
   abort(): void;
 }
@@ -31,16 +32,26 @@ export function makeCompleter(settings: AppSettings, apiKey: string | null): Com
 }
 
 function fakeCompleter(): Completer {
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   return {
     abort: () => undefined,
-    run: async (_system, prompt) => {
+    run: async (_system, prompt, onText) => {
       const m = prompt.match(/<sentences>\s*([\s\S]*?)\s*<\/sentences>/);
-      if (!m) return { text: '[{"term": "example", "ko": "예시(example)"}]', usage: null };
+      if (!m) {
+        await sleep(1500);
+        return { text: '[{"term": "example", "ko": "예시(example)"}]', usage: null };
+      }
       const list = JSON.parse(m[1]) as Array<{ id: string; text: string }>;
-      // 원문 길이의 약 80%인 한글 문장 (실제 번역과 비슷한 분량)
+      // 원문 길이의 절반쯤 되는 한글 (실제 번역과 비슷한 분량)
       const ko = '가나다라마바사아자차카타파하 ';
       const out = Object.fromEntries(list.map((s) => [s.id, `[번역] ${ko.repeat(Math.max(1, Math.round((s.text.length * 0.5) / ko.length)))}`.trim()]));
-      return { text: JSON.stringify(out), usage: null };
+      const text = JSON.stringify(out);
+      // 진행 표시 시험용으로 조금씩 흘려 보낸다
+      for (let i = 1; i <= 8; i++) {
+        await sleep(150);
+        onText?.(text.slice(0, Math.round((text.length * i) / 8)));
+      }
+      return { text, usage: null };
     },
   };
 }
@@ -49,34 +60,63 @@ function cliCompleter(exe: string, model: string): Completer {
   const children = new Set<ReturnType<typeof spawn>>();
   return {
     abort: () => children.forEach((c) => c.kill()),
-    run: (system, prompt) =>
+    run: (system, prompt, onText) =>
       new Promise((resolve, reject) => {
         if (!exe) return reject(new CompleteError('이 PC에서 Claude Code를 찾지 못했습니다.', ''));
         const cwd = join(tmpdir(), 'paper-reader-claude');
         mkdirSync(cwd, { recursive: true });
-        const args = ['-p', '--output-format', 'json', '--tools', '', '--strict-mcp-config', '--setting-sources', '', '--no-session-persistence', '--model', model, '--system-prompt', system];
+        const args = [
+          '-p',
+          '--output-format', 'stream-json',
+          '--verbose',
+          '--include-partial-messages',
+          '--tools', '',
+          '--strict-mcp-config',
+          '--setting-sources', '',
+          '--no-session-persistence',
+          '--model', model,
+          '--system-prompt', system,
+        ];
         const child = spawn(exe, args, { cwd, env: cleanEnv(), stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
         children.add(child);
-        let out = '';
+        let buf = '';
         let err = '';
-        child.stdout.setEncoding('utf8').on('data', (d: string) => (out += d));
+        let acc = '';
+        let result: any = null;
+        child.stdout.setEncoding('utf8').on('data', (d: string) => {
+          buf += d;
+          let i: number;
+          while ((i = buf.indexOf('\n')) >= 0) {
+            const line = buf.slice(0, i).trim();
+            buf = buf.slice(i + 1);
+            if (!line) continue;
+            let ev: any;
+            try {
+              ev = JSON.parse(line);
+            } catch {
+              continue;
+            }
+            if (ev.type === 'stream_event' && ev.event?.type === 'content_block_delta' && ev.event.delta?.type === 'text_delta') {
+              acc += ev.event.delta.text;
+              onText?.(acc);
+            } else if (ev.type === 'result') result = ev;
+          }
+        });
         child.stderr.setEncoding('utf8').on('data', (d: string) => (err += d));
         child.stdin.on('error', () => undefined);
         child.stdin.end(prompt, 'utf8');
         child.on('error', (e) => reject(new CompleteError(cliErrorInfo(String(e)).error, String(e))));
         child.on('close', (code) => {
           children.delete(child);
-          try {
-            const r = JSON.parse(out.trim().split('\n').pop() || '{}');
-            if (r.is_error || r.subtype !== 'success') {
-              const detail = String(r.result || err || `종료 코드 ${code}`);
-              return reject(new CompleteError(cliErrorInfo(detail).error, detail));
-            }
-            resolve({ text: String(r.result ?? ''), usage: r.usage });
-          } catch {
-            const detail = err.trim() || out.slice(0, 500) || `종료 코드 ${code}`;
-            reject(new CompleteError(code === null ? '중단했습니다.' : cliErrorInfo(detail).error, detail));
+          if (!result) {
+            const detail = err.trim() || `종료 코드 ${code}`;
+            return reject(new CompleteError(code === null ? '중단했습니다.' : cliErrorInfo(detail).error, detail));
           }
+          if (result.is_error || result.subtype !== 'success') {
+            const detail = String(result.result || err || `종료 코드 ${code}`);
+            return reject(new CompleteError(cliErrorInfo(detail).error, detail));
+          }
+          resolve({ text: String(result.result || acc), usage: result.usage });
         });
       }),
   };
@@ -86,7 +126,7 @@ function apiCompleter(model: string, apiKey: string | null): Completer {
   const controllers = new Set<AbortController>();
   return {
     abort: () => controllers.forEach((c) => c.abort()),
-    run: async (system, prompt) => {
+    run: async (system, prompt, onText) => {
       if (!apiKey) throw new CompleteError('설정에서 Anthropic API 키를 먼저 넣어 주세요.', '');
       const client = new Anthropic({ apiKey });
       const ac = new AbortController();
@@ -101,6 +141,7 @@ function apiCompleter(model: string, apiKey: string | null): Completer {
           },
           { signal: ac.signal },
         );
+        if (onText) stream.on('text', (_delta, snapshot) => onText(snapshot));
         const final = await stream.finalMessage();
         const text = final.content.map((b) => (b.type === 'text' ? b.text : '')).join('');
         return { text, usage: final.usage };
