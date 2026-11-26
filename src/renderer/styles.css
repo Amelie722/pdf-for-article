@@ -230,3 +230,23 @@ dialog menu { display: flex; justify-content: flex-end; gap: 6px; padding: 0; ma
 .ctx-menu li.has-sub:hover > .submenu { display: block; }
 .ctx-menu .chk { display: inline-block; width: 20px; }
 .pd-colls { font-size: 12px; margin: 2px 0 6px; color: var(--text); }
+
+/* ---- 답변 근거 ---- */
+.cite-chip { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 4px; margin: 0 1px; border-radius: 9px; background: #2f6feb; color: #fff; font-size: 11px; font-weight: 700; text-decoration: none; vertical-align: 1px; }
+.cite-chip:hover { background: #1a4fb8; }
+.cite-list { margin-top: 8px; padding-top: 6px; border-top: 1px dashed var(--line); font-size: 12px; }
+.cite-list small { color: var(--muted); font-weight: normal; }
+.cite-list ul { list-style: none; padding: 0; margin: 4px 0 0; display: flex; flex-direction: column; gap: 4px; }
+.cite-list li { display: flex; gap: 6px; align-items: baseline; }
+.cite-page { color: var(--muted); white-space: nowrap; }
+.cite-quote { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: #444; }
+.hl-cite { background: #ffeb3b; opacity: .55; outline: 2px solid #f9a825; animation: cite-pulse 1s ease-in-out 3; }
+@keyframes cite-pulse { 50% { opacity: .2; } }
+.cite-pop { position: absolute; z-index: 10; width: min(460px, 55%); background: #fff; border: 1px solid #f0d36b; border-radius: 10px; box-shadow: 0 8px 28px rgba(0,0,0,.22); padding: 10px 12px; font-size: 13px; line-height: 1.55; pointer-events: auto; user-select: text; }
+.cite-pop-head { font-size: 11px; font-weight: 700; color: #8a6d00; margin-bottom: 4px; }
+.cite-pop p { margin: 0 0 6px; }
+.cite-orig { color: #555; font-style: italic; max-height: 120px; overflow: auto; }
+.cite-ko { font-weight: 600; color: #1f2328; background: #fffbe6; border-radius: 6px; padding: 6px 8px; }
+.cite-miss { color: #8a1c13; font-size: 12px; }
+.cite-actions { display: flex; gap: 6px; justify-content: flex-end; }
+.cite-actions button { font-size: 12px; padding: 3px 10px; }

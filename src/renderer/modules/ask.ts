@@ -1,7 +1,8 @@
 // Claude 질문 패널: 지금 읽는 논문에 대해 묻고 답을 받는다. 선택한 문장을 인용해 물을 수도 있다.
 import { AppSettings, AskEvent, CLAUDE_MODELS, ChatMessage } from '../../shared/types';
+import { Citation, parseAnswer, renderAnswer } from '../citations';
 import { fullText } from '../pdftext';
-import { el, escapeHtml, renderMarkdown, showSidebarTab } from '../ui';
+import { el, escapeHtml, showSidebarTab } from '../ui';
 import type { RendererContext, RendererModule } from './types';
 
 const BILLING_URL = 'https://console.anthropic.com/settings/billing';
@@ -36,9 +37,15 @@ export const askModule: RendererModule = {
 
     let messages: ChatMessage[] = [];
 
+    /** 답변 말풍선별 근거 목록 (칩을 누르면 찾아 쓴다) */
+    const cites = new WeakMap<HTMLElement, Citation[]>();
     const bubble = (m: { role: string; content: string }) => {
       const b = el('div', { class: `msg ${m.role}` });
-      if (m.role === 'assistant') b.innerHTML = renderMarkdown(m.content);
+      if (m.role === 'assistant') {
+        b.innerHTML = renderAnswer(m.content);
+        const c = parseAnswer(m.content).citations;
+        if (c) cites.set(b, c);
+      }
       else b.textContent = m.content;
       return b;
     };
@@ -58,7 +65,7 @@ export const askModule: RendererModule = {
         logEl.innerHTML = `<div class="ask-empty">이 논문에 대해 무엇이든 물어보세요.<br>
           예) 이 논문의 연구 질문과 핵심 결과를 정리해 줘 · 연구 방법의 한계는? · 3장의 통계 분석을 쉽게 설명해 줘<br><br>
           본문에서 글자를 드래그한 뒤 <b>Claude에게 묻기</b>를 누르면 그 부분을 인용해 물을 수 있습니다.<br>
-          답변의 (p.N)을 누르면 그 쪽으로 이동합니다.</div>`;
+          답변의 파란 동그라미 근거 번호를 누르면 본문에서 그 문장을 찾아 표시하고, 영어 원문이면 번역을 보여 줍니다.</div>`;
         return;
       }
       for (const m of messages) logEl.appendChild(bubble(m));
@@ -159,7 +166,7 @@ export const askModule: RendererModule = {
       const r = running;
       if (ev.type === 'delta') {
         r.text += ev.text;
-        r.bubble.innerHTML = renderMarkdown(r.text);
+        r.bubble.innerHTML = renderAnswer(r.text);
         const nearBottom = logEl.scrollHeight - logEl.scrollTop - logEl.clientHeight < 80;
         if (nearBottom) logEl.scrollTop = logEl.scrollHeight;
         return;
@@ -216,6 +223,13 @@ export const askModule: RendererModule = {
     // 답변 안의 (p.N) → 그 쪽으로 이동, 설정 버튼
     document.getElementById('sidebar')!.addEventListener('click', (e) => {
       const t = e.target as HTMLElement;
+      const chip = t.closest<HTMLElement>('.cite-chip');
+      if (chip) {
+        e.preventDefault();
+        const c = cites.get(chip.closest<HTMLElement>('.msg')!)?.find((x) => x.id === Number(chip.dataset.cite));
+        if (c) bus.emit('cite:show', c);
+        return;
+      }
       const link = t.closest<HTMLElement>('.page-link');
       if (link) {
         e.preventDefault();

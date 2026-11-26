@@ -1,10 +1,11 @@
 // 화면 쪽 기능 모듈 목록. 새 모듈은 여기에 한 줄 추가한다.
 import { annotationsModule } from './annotations';
 import { askModule } from './ask';
+import { citeModule } from './cite';
 import { collectionModule } from './collection';
 import { libraryModule } from './library';
 import { paperModule } from './paper';
 import { settingsModule } from './settings';
 import type { RendererModule } from './types';
 
-export const modules: RendererModule[] = [libraryModule, annotationsModule, collectionModule, paperModule, settingsModule, askModule];
+export const modules: RendererModule[] = [libraryModule, annotationsModule, collectionModule, paperModule, settingsModule, askModule, citeModule];

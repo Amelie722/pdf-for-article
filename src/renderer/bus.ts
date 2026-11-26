@@ -15,6 +15,8 @@ export interface BusEvents {
   'ask:quote': { text: string; page: number };
   /** 라이브러리 목록을 다시 읽어야 함 */
   'library:changed': undefined;
+  /** Claude 답변의 근거를 본문에서 찾아 표시 */
+  'cite:show': { id: number; page: number; quote: string; ko: string; lang: string };
 }
 
 type Handler<T> = (payload: T) => void;

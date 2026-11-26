@@ -18,7 +18,7 @@ interface PageSelection {
 }
 
 /** 같은 줄에 붙어 있는 사각형을 하나로 합친다. */
-function mergeRects(rects: NormRect[]): NormRect[] {
+export function mergeRects(rects: NormRect[]): NormRect[] {
   const sorted = [...rects].sort((a, b) => a.y - b.y || a.x - b.x);
   const out: NormRect[] = [];
   for (const r of sorted) {
