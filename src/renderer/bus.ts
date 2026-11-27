@@ -22,6 +22,8 @@ export interface BusEvents {
   'translation:loaded': { docId: string; links: SentenceLink[] };
   /** 번역본을 닫거나 지움 */
   'translation:cleared': undefined;
+  /** 여러 논문 질문 표 열기: docIds를 주면 그 논문들로 새 표, 없으면 저장한 표(마지막 것) */
+  'compare:open': { docIds?: string[]; title?: string };
   /** Claude 답변의 근거를 본문에서 찾아 표시 */
   'cite:show': { id: number; page: number; quote: string; ko: string; lang: string };
 }

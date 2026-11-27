@@ -100,6 +100,10 @@ results.push(run('같은 논문 중복', 'duplicate-test.js', [project, join(wor
 mkdirSync(join(work, 'lock'), { recursive: true });
 results.push(run('다른 프로그램이 연 파일', 'lock-test.js', [project, join(work, 'lock'), fixtures]));
 
+// 14) 여러 논문에 같은 질문 (논문별 답 표, 가짜 Claude)
+mkdirSync(join(work, 'cmp'), { recursive: true });
+results.push(run('여러 논문 질문 표', 'compare-test.js', [project, join(work, 'cmp'), fixtures]));
+
 console.log('\n=== 요약 ===');
 for (const r of results) console.log(`${r.ok ? '통과' : '실패'}  ${r.name}`);
 const failed = results.filter((r) => !r.ok).length;

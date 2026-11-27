@@ -37,6 +37,16 @@ function fakeCompleter(): Completer {
   return {
     abort: () => undefined,
     run: async (_system, prompt, onText) => {
+      // 여러 논문 질문 시험: 질문에 '없는'이 있으면 "언급 없음", 아니면 첫 [p.N] 쪽의 첫 문장을 근거로
+      const cq = prompt.match(/<question>([\s\S]*?)<\/question>/);
+      if (cq && prompt.includes('<paper>')) {
+        await sleep(600);
+        if (/없는/.test(cq[1])) return { text: JSON.stringify({ found: false, answer: '언급 없음', pages: [], quote: '' }), usage: null };
+        const pm = prompt.match(/\[p\.(\d+)\]\s*\n+([^\n[]{20,})/);
+        const page = pm ? Number(pm[1]) : 1;
+        const quote = (pm?.[2] ?? '').replace(/^#+\s*/, '').slice(0, 80);
+        return { text: JSON.stringify({ found: true, answer: `[시험 답] ${cq[1].slice(0, 20)} — 표본 30명`, pages: [page], quote }), usage: null };
+      }
       // 컬렉션 추천 시험: 첫 컬렉션을 고른다
       if (prompt.includes('<collections>')) {
         await sleep(300);

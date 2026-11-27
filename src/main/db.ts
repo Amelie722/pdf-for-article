@@ -164,6 +164,34 @@ const MIGRATIONS: string[] = [
      b TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
      PRIMARY KEY (a, b)
    );`,
+  // v13: 여러 논문에 같은 질문 (논문별 답 표): 묶음·질문(열)·칸(논문 × 질문)
+  `CREATE TABLE compare_sessions (
+     id TEXT PRIMARY KEY,
+     title TEXT NOT NULL,
+     doc_ids TEXT NOT NULL DEFAULT '[]',
+     created_at TEXT NOT NULL,
+     updated_at TEXT NOT NULL
+   );
+   CREATE TABLE compare_questions (
+     id TEXT PRIMARY KEY,
+     session_id TEXT NOT NULL REFERENCES compare_sessions(id) ON DELETE CASCADE,
+     question TEXT NOT NULL,
+     sort INTEGER NOT NULL
+   );
+   CREATE TABLE compare_cells (
+     session_id TEXT NOT NULL REFERENCES compare_sessions(id) ON DELETE CASCADE,
+     question_id TEXT NOT NULL REFERENCES compare_questions(id) ON DELETE CASCADE,
+     doc_id TEXT NOT NULL,
+     status TEXT NOT NULL,
+     answer TEXT NOT NULL DEFAULT '',
+     found INTEGER NOT NULL DEFAULT 1,
+     pages TEXT NOT NULL DEFAULT '[]',
+     quote TEXT NOT NULL DEFAULT '',
+     verify INTEGER NOT NULL DEFAULT 0,
+     error TEXT NOT NULL DEFAULT '',
+     updated_at TEXT NOT NULL,
+     PRIMARY KEY (question_id, doc_id)
+   );`,
 ];
 
 export class Db {

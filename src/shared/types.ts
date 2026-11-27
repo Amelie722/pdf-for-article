@@ -1,5 +1,6 @@
 import type { GlossaryEntry, OpenedTranslation, TPage, TranslateOptions, TranslationInfo } from './translation';
 import type { MarkdownResult, MarkdownSource, MarkdownState, MarkdownSummary } from './markdown';
+import type { CompareDetail, CompareEstimate, CompareEvent, CompareQuestion, CompareSession } from './compare';
 
 // main과 renderer가 함께 쓰는 데이터 형태.
 // 기능을 추가할 때는 여기에 타입을 먼저 정의한다.
@@ -259,7 +260,7 @@ export interface TokenUsage {
   costUsd: number;
 }
 
-export type UsageKind = 'ask' | 'glossary' | 'translate' | 'suggest';
+export type UsageKind = 'ask' | 'glossary' | 'translate' | 'suggest' | 'compare';
 
 /** 초록으로 고른 컬렉션 추천 */
 export interface CollectionSuggestion {
@@ -362,6 +363,24 @@ export interface Api {
    */
   deleteDocuments(docIds: string[], opts: { trashFiles: boolean }): Promise<DeleteResult>;
   restoreDocuments(docIds: string[]): Promise<void>;
+
+  // 여러 논문에 같은 질문 (논문별 답 표)
+  compareCreate(docIds: string[], title: string): Promise<CompareSession>;
+  compareList(): Promise<CompareSession[]>;
+  compareGet(sessionId: string): Promise<CompareDetail>;
+  compareAddQuestion(sessionId: string, question: string): Promise<CompareQuestion>;
+  compareRemoveQuestion(questionId: string): Promise<void>;
+  compareSetDocs(sessionId: string, docIds: string[]): Promise<void>;
+  compareRename(sessionId: string, title: string): Promise<void>;
+  compareDelete(sessionId: string): Promise<void>;
+  /** 아직 답이 없는 칸(또는 고른 칸)을 묻기 전 예상 */
+  compareEstimate(sessionId: string, cells?: Array<{ questionId: string; docId: string }>): Promise<CompareEstimate>;
+  /** 칸마다 따로 묻는다 (뒤에서, 진행은 onCompareEvent). cells를 안 주면 답이 없는 칸 전부 */
+  compareRun(sessionId: string, cells?: Array<{ questionId: string; docId: string }>): Promise<void>;
+  compareCancel(sessionId: string): Promise<void>;
+  /** 표를 CSV 파일로 저장 (저장 창). 취소하면 null */
+  compareExportCsv(sessionId: string): Promise<string | null>;
+  onCompareEvent(cb: (e: CompareEvent) => void): void;
 
   // 같은 논문 중복
   /** 이 문서와 같은 논문으로 보이는 기존 항목 (bib을 주면 저장 전 서지로 판단) */
@@ -477,6 +496,19 @@ export const Channels = {
   relocateDocument: 'documents:relocate',
   deleteDocuments: 'library:delete-documents',
   restoreDocuments: 'library:restore-documents',
+  compareCreate: 'compare:create',
+  compareList: 'compare:list',
+  compareGet: 'compare:get',
+  compareAddQuestion: 'compare:add-question',
+  compareRemoveQuestion: 'compare:remove-question',
+  compareSetDocs: 'compare:set-docs',
+  compareRename: 'compare:rename',
+  compareDelete: 'compare:delete',
+  compareEstimate: 'compare:estimate',
+  compareRun: 'compare:run',
+  compareCancel: 'compare:cancel',
+  compareExportCsv: 'compare:export-csv',
+  compareEvent: 'compare:event',
   findDuplicates: 'duplicates:find',
   duplicateGroups: 'duplicates:groups',
   dismissDuplicate: 'duplicates:dismiss',

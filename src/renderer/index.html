@@ -64,6 +64,7 @@
           <span id="lib-count" class="badge"></span>
           <button type="button" id="lib-md-status" class="md-status" hidden></button>
           <button id="lib-unlink" hidden title="선택한 논문을 이 컬렉션에서만 빼기 (Delete). 라이브러리에는 남습니다">컬렉션에서 빼기</button>
+          <button id="lib-compare" title="고른 논문(또는 이 컬렉션 전체)에 같은 질문을 하고 논문별 답을 표로 봅니다">💬 여러 논문 질문</button>
           <button id="lib-delete" class="danger-soft" hidden title="선택한 문서를 라이브러리 전체에서 삭제 (확인 창이 뜹니다. 되돌리기 Ctrl+Z)">🗑 라이브러리에서 삭제</button>
           <span class="spacer"></span>
           <span class="view-toggle" title="보기 방식">
@@ -333,6 +334,30 @@
         <input name="q" type="search" placeholder="검색 (원문, 메모, 파일명)">
       </div>
       <div class="collection-list"></div>
+    </div>
+  </div>
+
+  <!-- 여러 논문에 같은 질문 (논문별 답 표) -->
+  <div id="compare" class="collection compare" hidden>
+    <div class="collection-box compare-box">
+      <header>
+        <h2 class="cmp-title" title="눌러서 이름 바꾸기">여러 논문 질문</h2>
+        <select name="session" title="저장한 질문 표 열기"></select>
+        <span class="collection-status cmp-status"></span>
+        <span class="spacer"></span>
+        <button data-act="copy" title="표를 Markdown으로 복사">복사</button>
+        <button data-act="csv" title="표를 CSV 파일로 저장 (엑셀에서 열림)">CSV 저장</button>
+        <button data-act="delete" title="이 질문 표 지우기">지우기</button>
+        <button data-act="close" title="닫기 (Esc)">닫기</button>
+      </header>
+      <div class="cmp-docs"></div>
+      <div class="cmp-ask">
+        <input name="q" type="text" placeholder="논문마다 물을 질문 (예: 연구 대상과 표본 수는? / 사용한 측정 도구는?)" autocomplete="off">
+        <button type="button" class="primary" data-act="ask">질문 추가하고 묻기</button>
+        <button type="button" data-act="rest" title="아직 답이 없는 칸(실패·멈춘 칸 포함)을 묻기">남은 칸 묻기</button>
+        <button type="button" data-act="cancel" hidden>멈추기</button>
+      </div>
+      <div class="cmp-table-wrap"><table class="cmp-table"></table></div>
     </div>
   </div>
 

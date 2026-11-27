@@ -796,3 +796,30 @@ html[data-theme="dark"] .md-status.warn, html[data-theme="dark"] .mini-tag.warn 
 .pd-dup { margin: 0 0 10px; padding: 6px 10px; border-radius: 8px; background: #fff8e6; color: #8a5a00; font-size: 12.5px; }
 .pd-dup[hidden] { display: none; }
 html[data-theme="dark"] .pd-dup { background: #3a2f12; color: #f2c768; }
+
+/* 여러 논문 질문 (논문별 답 표) */
+.compare-box { width: min(1400px, 100%); }
+.cmp-title { cursor: pointer; }
+.cmp-docs { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 18px 0; align-items: center; }
+.cmp-docs-label { font-size: 12px; color: var(--muted); margin-right: 4px; }
+.cmp-doc { font-size: 12px; background: #eef3fd; color: #1a4fb8; border-radius: 12px; padding: 2px 4px 2px 10px; display: inline-flex; align-items: center; gap: 2px; max-width: 360px; }
+.cmp-doc.warn { background: #fff4d6; color: #8a5a00; }
+.cmp-doc button { border: 0; background: transparent; padding: 0 6px; height: 18px; color: inherit; cursor: pointer; }
+.cmp-ask { display: flex; gap: 6px; padding: 10px 18px; border-bottom: 1px solid var(--line); }
+.cmp-ask input { flex: 1; min-width: 0; height: 32px; }
+.cmp-table-wrap { overflow: auto; flex: 1; padding: 0 0 12px; }
+.cmp-table { border-collapse: separate; border-spacing: 0; width: max-content; min-width: 100%; font-size: 13px; }
+.cmp-table th, .cmp-table td { border-bottom: 1px solid var(--line); border-right: 1px solid var(--line); padding: 8px 10px; vertical-align: top; text-align: left; width: 300px; max-width: 360px; }
+.cmp-table thead th { position: sticky; top: 0; background: var(--panel); z-index: 1; font-weight: 600; }
+.cmp-table th.cmp-paper { position: sticky; left: 0; background: var(--panel); z-index: 2; width: 240px; font-weight: normal; }
+.cmp-table th.cmp-paper b { display: block; font-weight: 600; }
+.cmp-table th.cmp-paper small { color: var(--muted); }
+.cmp-table td.empty { color: var(--muted); padding: 40px; text-align: center; width: auto; max-width: none; }
+.cmp-ans { line-height: 1.55; white-space: pre-wrap; }
+.cmp-ans.none { color: var(--muted); font-style: italic; }
+.cmp-src { margin-top: 4px; font-size: 12px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.cmp-wait { color: var(--muted); font-size: 12px; }
+.cmp-run { color: var(--accent-strong); font-size: 12px; }
+.cmp-err { color: #b42318; font-size: 12px; }
+html[data-theme="dark"] .cmp-doc { background: #23314d; color: #9fc0ff; }
+html[data-theme="dark"] .cmp-doc.warn { background: #3a2f12; color: #f2c768; }

@@ -73,7 +73,7 @@ export const settingsModule: RendererModule = {
     });
 
     const usageBox = dlg.querySelector<HTMLElement>('.usage-box')!;
-    const KIND = { ask: '질문', glossary: '용어집', translate: '번역', suggest: '컬렉션 추천' } as const;
+    const KIND = { ask: '질문', glossary: '용어집', translate: '번역', suggest: '컬렉션 추천', compare: '여러 논문 질문' } as const;
     const renderUsage = async (s: AppSettings) => {
       const u = await api.usageSummary();
       const tok = (t: UsageTotal) => fmtTokens(t.input + t.output + t.cacheRead + t.cacheWrite);

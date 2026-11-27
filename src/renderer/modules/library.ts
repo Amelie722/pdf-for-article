@@ -94,6 +94,24 @@ export const libraryModule: RendererModule = {
       `<button class="star-btn${it.doc.starred ? ' on' : ''}" data-star="${it.doc.id}" title="${it.doc.starred ? '중요 표시 끄기' : '중요 표시'}">${it.doc.starred ? '★' : '☆'}</button>`;
     const unlinkBtn = document.getElementById('lib-unlink') as HTMLButtonElement;
     const deleteBtn = document.getElementById('lib-delete') as HTMLButtonElement;
+    const compareBtn = document.getElementById('lib-compare') as HTMLButtonElement;
+    /** [여러 논문 질문] 버튼: 고른 논문 → 그 논문들, 컬렉션 안에서 안 고르면 → 컬렉션 전체, 그 밖에는 저장한 표 열기 */
+    const compareTarget = (): { docIds?: string[]; title?: string; label: string } => {
+      if (selected.size) return { docIds: [...selected], label: `💬 선택한 논문에 질문 (${selected.size})` };
+      if (isCollection(node)) {
+        const ids = visible.map((r) => r.item.doc.id);
+        return { docIds: ids, title: `${collName(node)} (${new Date().toLocaleDateString('ko-KR')})`, label: `💬 이 컬렉션 전체에 질문 (${ids.length})` };
+      }
+      return { label: '💬 여러 논문 질문' };
+    };
+    const updateCompareBtn = () => {
+      compareBtn.textContent = compareTarget().label;
+    };
+    compareBtn.addEventListener('click', () => {
+      const t = compareTarget();
+      if (t.docIds && !t.docIds.length) return void appAlert('이 컬렉션에 논문이 없습니다.');
+      bus.emit('compare:open', { docIds: t.docIds, title: t.title });
+    });
     const menu = document.getElementById('ctx-menu')!;
     const viewBtns = document.querySelectorAll<HTMLButtonElement>('[data-view-mode]');
 
@@ -258,6 +276,7 @@ export const libraryModule: RendererModule = {
       countEl.textContent = `${visible.length}개`;
       unlinkBtn.hidden = !(isCollection(node) && selected.size);
       deleteBtn.hidden = !selected.size;
+      updateCompareBtn();
       tableWrap.hidden = view !== 'list' || !items.length;
       document.getElementById('lib-table')!.classList.toggle('no-index', !hasIndexLists);
       indexFilterEl.hidden = !hasIndexLists;
@@ -276,6 +295,7 @@ export const libraryModule: RendererModule = {
       );
       unlinkBtn.hidden = !(isCollection(node) && selected.size);
       deleteBtn.hidden = !selected.size;
+      updateCompareBtn();
     };
 
     const render = () => {
@@ -591,6 +611,8 @@ export const libraryModule: RendererModule = {
         ${isCollection(node) ? `<li data-menu="unlink">"${escapeHtml(collName(node))}"에서 빼기</li>` : ''}
         ${ids.length === 1 ? '<li class="sep"></li><li data-menu="reveal">파일 위치 보기</li>' : ''}
         <li class="sep"></li>
+        <li data-menu="compare">💬 선택한 논문에 질문${ids.length > 1 ? ` (${ids.length})` : ''}…</li>
+        <li class="sep"></li>
         <li data-menu="delete" class="danger">🗑 라이브러리에서 삭제${ids.length > 1 ? ` (${ids.length}개)` : ''}…</li>`;
       menu.hidden = false;
       const { innerWidth: w, innerHeight: h } = window;
@@ -621,6 +643,7 @@ export const libraryModule: RendererModule = {
       else if (act === 'star') await toggleStar(ids, !items.filter((i) => ids.includes(i.doc.id)).every((i) => i.doc.starred));
       else if (act === 'unlink') await unlink();
       else if (act === 'delete') await deleteSelected();
+      else if (act === 'compare') bus.emit('compare:open', { docIds: ids });
       else if (act === 'not-dup') {
         await api.dismissDuplicate(ids);
         await reload();
