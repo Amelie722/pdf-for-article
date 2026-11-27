@@ -823,3 +823,9 @@ html[data-theme="dark"] .pd-dup { background: #3a2f12; color: #f2c768; }
 .cmp-err { color: #b42318; font-size: 12px; }
 html[data-theme="dark"] .cmp-doc { background: #23314d; color: #9fc0ff; }
 html[data-theme="dark"] .cmp-doc.warn { background: #3a2f12; color: #f2c768; }
+
+/* 뒤로·앞으로 (이동 기록) */
+.tb-nav { padding-left: 6px; padding-right: 6px; }
+.tb-nav:disabled { opacity: .35; cursor: default; }
+.cmp-table td.flash { animation: cmp-flash 1.6s ease-out; }
+@keyframes cmp-flash { 0%, 40% { background: #fff1b8; } 100% { background: transparent; } }

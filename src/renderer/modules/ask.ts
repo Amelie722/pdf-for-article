@@ -244,12 +244,16 @@ export const askModule: RendererModule = {
       if (chip) {
         e.preventDefault();
         const c = cites.get(chip.closest<HTMLElement>('.msg')!)?.find((x) => x.id === Number(chip.dataset.cite));
-        if (c) bus.emit('cite:show', c);
+        if (c) {
+          bus.emit('nav:record', undefined);
+          bus.emit('cite:show', c);
+        }
         return;
       }
       const link = t.closest<HTMLElement>('.page-link');
       if (link) {
         e.preventDefault();
+        bus.emit('nav:record', undefined);
         viewer.scrollTo(Number(link.dataset.page));
       }
       const exampleQ = t.closest<HTMLElement>("[data-ask]");

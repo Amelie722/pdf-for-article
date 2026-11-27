@@ -67,6 +67,8 @@ function showView(view: 'home' | 'reader') {
 
 async function openPath(path: string): Promise<void> {
   if (current && current.path === path) return;
+  // 뒤로 가기용: 떠나는 자리(라이브러리·다른 문서) 기록
+  bus.emit('nav:record', undefined);
   const run = async () => {
     const { doc, data, alreadyIn } = await api.openPath(path);
     // 내용이 같은 파일이 이미 라이브러리에 있으면 기존 항목을 연다 (새 파일은 그대로 둔다)
@@ -100,6 +102,7 @@ async function openPath(path: string): Promise<void> {
 async function goHome() {
   // 화면은 바로 라이브러리로 바꾸고, 문서 정리(PDF 닫기)는 그 뒤에 한다.
   // 정리가 늦거나 실패해도 라이브러리로 못 가는 일이 없게.
+  if (current) bus.emit('nav:record', undefined);
   current = null;
   titleEl.textContent = '';
   document.title = '논문 리더';
@@ -154,6 +157,7 @@ pageInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
     const v = currentActive();
     const n = Math.min(Math.max(1, parseInt(pageInput.value, 10) || 1), v.pages.length || 1);
+    bus.emit('nav:record', undefined);
     v.scrollTo(n, 0, false);
     pageInput.blur();
   } else if (e.key === 'Escape') {
@@ -224,7 +228,7 @@ bus.on('document:updated', ({ doc }) => {
   showDocTitle(doc);
 });
 
-const ctx: RendererContext = { api, bus, viewer, koViewer, currentDoc: () => current, openPath };
+const ctx: RendererContext = { api, bus, viewer, koViewer, currentDoc: () => current, openPath, goHome };
 for (const m of modules) m.setup(ctx);
 
 // 버튼

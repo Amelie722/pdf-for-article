@@ -23,7 +23,11 @@ export interface BusEvents {
   /** 번역본을 닫거나 지움 */
   'translation:cleared': undefined;
   /** 여러 논문 질문 표 열기: docIds를 주면 그 논문들로 새 표, 없으면 저장한 표(마지막 것) */
-  'compare:open': { docIds?: string[]; title?: string };
+  'compare:open': { docIds?: string[]; title?: string; sessionId?: string; scrollTop?: number; scrollLeft?: number; cell?: string };
+  /** 메모 모음 열기 (범위·스크롤 위치) — 뒤로 가기로 돌아올 때 */
+  'collection:open': { scope: string; scrollTop: number };
+  /** 뛰어서 이동하기 직전: 지금 자리를 이동 기록에 남긴다 (뒤로 가기용) */
+  'nav:record': undefined;
   /** Claude 답변의 근거를 본문에서 찾아 표시 */
   'cite:show': { id: number; page: number; quote: string; ko: string; lang: string };
 }

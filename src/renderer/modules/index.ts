@@ -4,6 +4,7 @@ import { askModule } from './ask';
 import { citeModule } from './cite';
 import { collectionModule } from './collection';
 import { compareModule } from './compare';
+import { historyModule } from './history';
 import { libraryModule } from './library';
 import { markdownModule } from './markdown';
 import { paperModule } from './paper';
@@ -11,4 +12,4 @@ import { settingsModule } from './settings';
 import { translateModule } from './translate';
 import type { RendererModule } from './types';
 
-export const modules: RendererModule[] = [libraryModule, annotationsModule, collectionModule, paperModule, settingsModule, askModule, citeModule, translateModule, markdownModule, compareModule];
+export const modules: RendererModule[] = [libraryModule, annotationsModule, collectionModule, paperModule, settingsModule, askModule, citeModule, translateModule, markdownModule, compareModule, historyModule];

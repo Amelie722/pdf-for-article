@@ -121,17 +121,26 @@ export const collectionModule: RendererModule = {
       const card = (e.target as HTMLElement).closest<HTMLElement>('.card');
       const a = all.find((x) => x.id === card?.dataset.id);
       if (!a) return;
-      close();
+      // 뒤로 가기용: 메모 모음(이 범위·스크롤)을 기록. 문서를 연 뒤에 닫는다 (열기도 자리를 기록하는데, 그때도 메모 모음이 떠 있어야 같은 자리로 본다)
+      ctx.bus.emit('nav:record', undefined);
       try {
         await ctx.openPath(a.path);
       } catch {
         void appAlert(`${a.path}\n\n파일을 옮겼다면 새 위치에서 한 번 열어 주세요. 하이라이트는 그대로 연결됩니다.`, '파일을 찾을 수 없습니다');
         return;
+      } finally {
+        close();
       }
       setTimeout(() => viewer.scrollTo(a.page, a.rects[0]?.y ?? 0), 50);
     });
 
     document.getElementById('btn-collection')!.addEventListener('click', open);
+    // 뒤로 가기로 돌아올 때: 그 범위·스크롤 위치로
+    ctx.bus.on('collection:open', async ({ scope, scrollTop }) => {
+      opening = scope;
+      await open();
+      listEl.scrollTop = scrollTop;
+    });
     window.addEventListener('app:command', (e) => {
       const d = (e as CustomEvent).detail;
       if (d === 'collection') void open();

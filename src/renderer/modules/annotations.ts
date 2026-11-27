@@ -447,6 +447,7 @@ export const annotationsModule: RendererModule = {
         pushUndo(patchStep('메모 편집', next));
         await api.updateAnnotation(a.id, next);
       } else {
+        bus.emit('nav:record', undefined); // 뒤로 가기용: 메모로 뛰기 전 자리
         const v = viewers[sideOf(a)];
         if (v.pdf && document.body.dataset.split !== (sideOf(a) === 'orig' ? 'ko' : 'orig')) v.scrollTo(a.page, a.rects[0]?.y ?? 0);
         else viewers.orig.scrollTo(a.page, a.rects[0]?.y ?? 0);

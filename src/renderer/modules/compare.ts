@@ -66,7 +66,7 @@ export const compareModule: RendererModule = {
           .map(
             (d) =>
               `<tr><th class="cmp-paper"><b>${escapeHtml(d.title)}</b>${d.byline ? `<small>${escapeHtml(d.byline)}</small>` : ''}</th>${questions
-                .map((q) => `<td>${cellHtml(cellOf(q.id, d.docId), q.id, d.docId)}</td>`)
+                .map((q) => `<td data-cell="${q.id}|${d.docId}">${cellHtml(cellOf(q.id, d.docId), q.id, d.docId)}</td>`)
                 .join('')}</tr>`,
           )
           .join('')}</tbody>`;
@@ -81,11 +81,27 @@ export const compareModule: RendererModule = {
 
     const load = async (sessionId: string) => {
       detail = await api.compareGet(sessionId);
+      panel.dataset.session = sessionId;
       render();
       void fillSessions();
     };
 
-    const open = async (e: { docIds?: string[]; title?: string }) => {
+    const wrap = panel.querySelector<HTMLElement>('.cmp-table-wrap')!;
+    const open = async (e: { docIds?: string[]; title?: string; sessionId?: string; scrollTop?: number; scrollLeft?: number; cell?: string }) => {
+      if (e.sessionId) {
+        // 뒤로 가기로 돌아옴: 그 표, 그 스크롤, 근거를 눌렀던 칸 표시
+        await load(e.sessionId);
+        panel.hidden = false;
+        wrap.scrollTop = e.scrollTop ?? 0;
+        wrap.scrollLeft = e.scrollLeft ?? 0;
+        if (e.cell) {
+          const [q, d] = e.cell.split('|');
+          const td = panel.querySelector<HTMLElement>(`td[data-cell="${q}|${d}"]`);
+          td?.classList.add('flash');
+          setTimeout(() => td?.classList.remove('flash'), 1600);
+        }
+        return;
+      }
       if (e.docIds?.length) {
         const s = await api.compareCreate(e.docIds, e.title ?? `논문 ${e.docIds.length}편 비교 (${new Date().toLocaleDateString('ko-KR')})`);
         await load(s.id);
@@ -248,6 +264,9 @@ export const compareModule: RendererModule = {
         if (!doc) return;
         const page = Number(link.dataset.page);
         const quote = link.dataset.quote ?? '';
+        // 뒤로 가기로 이 표의 이 칸으로 돌아오게
+        panel.dataset.cell = link.closest<HTMLElement>('td[data-cell]')?.dataset.cell ?? '';
+        bus.emit('nav:record', undefined);
         try {
           await ctx.openPath(doc.path);
         } catch {

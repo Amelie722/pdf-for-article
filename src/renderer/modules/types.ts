@@ -13,6 +13,8 @@ export interface RendererContext {
   currentDoc(): DocumentRecord | null;
   /** 경로로 PDF를 연다. 이미 열린 문서면 다시 읽지 않는다. */
   openPath(path: string): Promise<void>;
+  /** 라이브러리 화면으로 */
+  goHome(): Promise<void>;
 }
 
 export interface RendererModule {

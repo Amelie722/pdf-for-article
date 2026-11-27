@@ -35,6 +35,7 @@
 - Windows Git Bash의 heredoc 안 Python 문자열에서 역슬래시 이스케이프(줄바꿈 등)가 깨질 수 있다. 이스케이프가 든 코드는 Edit/Write 도구로 넣는다.
 - 문서 MD(여러 논문 비교 기능의 재료, 라이브러리의 모든 문서 대상): 화면 `modules/markdown.ts`가 백그라운드로 `translate-extract.ts`의 `extractLayout` → `md-build.ts`(쪽 표시 `<!-- p.N -->`, 절 제목, 머리말 제거, 2단 읽기 순서, 표) → main `modules/markdown.ts`가 PDF 옆 `이름.md`에 쓴다(못 쓰면 앱 데이터 `markdown\문서ID.md`). 변환 방식을 바꾸면 `shared/markdown.ts`의 `MD_VERSION`을 올린다(켤 때 다시 만듦).
 - 여러 논문 질문(논문별 답 표, Elicit 방식): main `modules/compare.ts`(칸 = 논문 × 질문마다 따로 호출, 재료는 문서 MD에서 참고문헌 뺀 것, JSON {found, answer, pages, quote}), 화면 `modules/compare.ts`(라이브러리 `#lib-compare`·우클릭 → `compare:open`). 표는 `compare_*` 테이블에 저장. 시험은 가짜 Claude(`<question>`이 든 프롬프트에 가짜 답).
+- 이동 기록(뒤로·앞으로): `modules/history.ts`. "뛰어서 이동"하는 코드는 이동 직전에 bus `nav:record`를 보낸다(일반 스크롤은 기록 안 함). 패널(질문 표·메모 모음)에서 문서로 갈 때는 문서를 연 뒤에 패널을 닫는다 (열기가 남기는 기록과 같은 자리로 묶이게).
 
 ## 로드맵
 1. (완료 v0.1.0) 리더, 하이라이트·메모, 모아보기
