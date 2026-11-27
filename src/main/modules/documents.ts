@@ -3,9 +3,10 @@ import { dialog } from 'electron';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { basename, resolve } from 'node:path';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import { Channels, DocumentRecord, OpenedFile } from '../../shared/types';
 import type { Db } from '../db';
+import { getSetting } from '../settings-store';
 import type { MainModule } from './types';
 
 export interface DocRow {
@@ -44,6 +45,39 @@ export function getDocument(db: Db, id: string): DocumentRecord {
   const row = db.get<DocRow>('SELECT * FROM documents WHERE id = ?', [id]);
   if (!row) throw new Error(`문서를 찾을 수 없습니다: ${id}`);
   return toRecord(row);
+}
+
+/** 파일 내용이 이 문서(문서 ID = 내용의 SHA-256)와 같은지 */
+export async function hasSameContent(path: string, docId: string): Promise<boolean> {
+  try {
+    return createHash('sha256').update(await readFile(path)).digest('hex') === docId;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 기록된 위치에 파일이 없으면 같은 내용의 파일을 가까운 곳에서 찾아 위치를 고친다.
+ * 찾는 곳: 같은 폴더의 번호 없는 이름("이름 (2).pdf" → "이름.pdf"), 논문 폴더의 같은 이름·번호 없는 이름.
+ * (논문 폴더로 옮길 때 같은 파일이 이미 있어 "(2)"가 붙은 사본이 생기고, 그 사본을 지우면 기록만 남는 일이 있었다)
+ * 내용이 같은 파일만 받아들인다. 찾으면 새 기록, 못 찾으면 null.
+ */
+export async function relocateDocument(db: Db, docId: string): Promise<DocumentRecord | null> {
+  const row = db.get<DocRow>('SELECT * FROM documents WHERE id = ?', [docId]);
+  if (!row) return null;
+  if (existsSync(row.path)) return toRecord(row);
+  const ext = extname(row.path);
+  const unnumbered = row.file_name.replace(new RegExp(`\\s\\(\\d+\\)${ext.replace('.', '\\.')}$`, 'i'), ext);
+  const folder = getSetting(db, 'paperFolder');
+  const candidates = [join(dirname(row.path), unnumbered), ...(folder ? [join(folder, row.file_name), join(folder, unnumbered)] : [])];
+  for (const c of candidates) {
+    if (c.toLowerCase() === row.path.toLowerCase() || !existsSync(c)) continue;
+    if (await hasSameContent(c, docId)) {
+      db.run('UPDATE documents SET path = ?, file_name = ? WHERE id = ?', [c, basename(c), docId]);
+      return getDocument(db, docId);
+    }
+  }
+  return null;
 }
 
 export async function openDocument(db: Db, path: string): Promise<OpenedFile> {
@@ -89,6 +123,15 @@ export const documentsModule: MainModule = {
       return res.canceled ? null : res.filePaths[0] ?? null;
     });
     ctx.handle(Channels.openPath, (_e, path: string) => openDocument(ctx.db, path));
+    ctx.handle(Channels.relocateDocument, (_e, docId: string) => relocateDocument(ctx.db, docId));
+    // 켤 때 한 번: 파일이 없는 항목은 같은 내용의 파일을 가까운 곳에서 찾아 위치를 고친다 (뒤에서, 화면을 막지 않게)
+    setTimeout(() => {
+      void (async () => {
+        for (const r of ctx.db.all<DocRow>(`SELECT * FROM documents WHERE ${ACTIVE_DOC}`)) {
+          if (!existsSync(r.path)) await relocateDocument(ctx.db, r.id).catch(() => null);
+        }
+      })();
+    }, 1500);
     ctx.handle(Channels.setReadingPosition, (_e, docId: string, page: number, pageCount: number) => {
       ctx.db.run(
         `UPDATE documents SET last_page = ?, page_count = ?, read_status = CASE WHEN read_status = '' THEN 'reading' ELSE read_status END WHERE id = ?`,

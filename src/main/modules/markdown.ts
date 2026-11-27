@@ -10,7 +10,7 @@ import { MD_CONVERTER, MD_VERSION, type MarkdownMeta, type MarkdownResult, type 
 import { Channels } from '../../shared/types';
 import { formatAuthor } from '../../shared/paper';
 import type { Db } from '../db';
-import { ACTIVE_DOC, getDocument } from './documents';
+import { ACTIVE_DOC, getDocument, relocateDocument } from './documents';
 import { getPaper } from './paper';
 import type { MainModule } from './types';
 
@@ -114,7 +114,8 @@ export const markdownModule: MainModule = {
     });
 
     handle(Channels.markdownSource, async (_e, docId: string): Promise<MarkdownSource> => {
-      const doc = getDocument(db, docId);
+      // 기록된 위치에 파일이 없으면 같은 내용의 파일을 찾아 위치부터 고친다
+      const doc = (await relocateDocument(db, docId)) ?? getDocument(db, docId);
       // 일반 문서는 논문 판정 때 추측한 서지(제목·연도 등)가 틀리기 쉬워 쓰지 않는다 (제목은 파일 이름)
       const found = getPaper(db, docId);
       const p = found?.isPaper ? found : null;

@@ -361,6 +361,12 @@ export const libraryModule: RendererModule = {
       try {
         await ctx.openPath(item.doc.path);
       } catch {
+        // 기록된 위치에 없으면 같은 내용의 파일을 가까운 곳(번호 없는 이름·논문 폴더)에서 찾아 본다
+        const moved = await api.relocateDocument(id).catch(() => null);
+        if (moved) {
+          await reload();
+          return void (await ctx.openPath(moved.path).catch(() => undefined));
+        }
         void appAlert(`${item.doc.path}\n\n파일을 옮겼다면 새 위치에서 한 번 열어 주세요. 하이라이트·서지는 그대로 연결됩니다.`, '파일을 찾을 수 없습니다');
       }
     };

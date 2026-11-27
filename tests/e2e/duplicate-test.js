@@ -123,6 +123,26 @@ fs.copyFileSync(path.join(fixtures, 'dense.pdf'), z);
   const renamed = await win.evaluate((id) => window.api.renameDocument(id, 'LeCun(2015)_Deep learning.pdf'), zId);
   check('같은 이름이 있으면 " (2)"를 붙이고 기존 파일은 그대로', /LeCun\(2015\)_Deep learning \(2\)\.pdf$/.test(renamed.path) && fs.readFileSync(path.join(other, 'LeCun(2015)_Deep learning.pdf'), 'utf8') === 'not a pdf', renamed.path);
 
+  // ---- 5. 그 이름에 내용이 똑같은 파일이 이미 있으면 "(2)" 사본을 만들지 않음 ----
+  const same = path.join(other, 'Same(2015)_Deep.pdf');
+  fs.copyFileSync(renamed.path, same); // 4번에서 이름이 바뀐 파일과 같은 내용
+  const r5 = await win.evaluate((id) => window.api.renameDocument(id, 'Same(2015)_Deep.pdf'), zId);
+  check('같은 내용의 파일이 그 이름에 있으면 그 파일을 씀 ("(2)" 사본 없음)', r5.path === same && !fs.existsSync(path.join(other, 'Same(2015)_Deep (2).pdf')), r5.path);
+
+  // ---- 6. 기록은 "이름 (2).pdf"인데 그 파일이 없고 "이름.pdf"만 있으면 위치를 고친다 ----
+  const k2 = path.join(docs, 'Kace (2).pdf');
+  const k1 = path.join(docs, 'Kace.pdf');
+  fs.copyFileSync(path.join(fixtures, 'kace.pdf'), k2);
+  const kId = await win.evaluate((p) => window.api.openPath(p).then((x) => x.doc.id), k2);
+  fs.renameSync(k2, k1);
+  const moved = await win.evaluate((id) => window.api.relocateDocument(id), kId);
+  check('"(2)" 사본이 없어지면 같은 내용의 "이름.pdf"로 위치를 고침', moved?.path === k1, moved?.path);
+  fs.copyFileSync(path.join(fixtures, 'ijaseit.pdf'), path.join(docs, 'Gone (3).pdf'));
+  const gId = await win.evaluate((p) => window.api.openPath(p).then((x) => x.doc.id), path.join(docs, 'Gone (3).pdf'));
+  fs.unlinkSync(path.join(docs, 'Gone (3).pdf'));
+  fs.copyFileSync(path.join(fixtures, 'lookalike.pdf'), path.join(docs, 'Gone.pdf'));
+  check('이름만 같고 내용이 다른 파일로는 고치지 않음', (await win.evaluate((id) => window.api.relocateDocument(id), gId)) === null);
+
   await app.close();
   console.log(`결과: ${results.filter(Boolean).length}/${results.length} 통과`);
   process.exit(results.every(Boolean) ? 0 : 1);

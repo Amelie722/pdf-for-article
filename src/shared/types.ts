@@ -381,6 +381,8 @@ export interface Api {
   /** PDF 이름·위치가 바뀌었으면 MD도 따라 옮긴다 */
   followMarkdown(docId: string): Promise<MarkdownState | null>;
   markdownSummary(): Promise<MarkdownSummary>;
+  /** 기록된 위치에 파일이 없으면 같은 내용의 파일을 가까운 곳에서 찾아 위치를 고친다 (못 찾으면 null) */
+  relocateDocument(docId: string): Promise<DocumentRecord | null>;
   /** 탐색기에서 파일 위치 열기 */
   revealDocument(docId: string): Promise<void>;
   /** 중요 표시(★) 켜기·끄기 */
@@ -472,6 +474,7 @@ export const Channels = {
   addToCollection: 'library:add-to-collection',
   removeFromCollection: 'library:remove-from-collection',
   revealDocument: 'library:reveal',
+  relocateDocument: 'documents:relocate',
   deleteDocuments: 'library:delete-documents',
   restoreDocuments: 'library:restore-documents',
   findDuplicates: 'duplicates:find',

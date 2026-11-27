@@ -8,7 +8,7 @@ import { Author, Channels, DocumentRecord, PaperMeta, PaperPatch, PaperProbe, Pr
 import type { Db } from '../db';
 import { fetchDoaj, lookupIndexing } from '../journal-index';
 import { getSetting, setSetting } from '../settings-store';
-import { getDocument } from './documents';
+import { getDocument, hasSameContent } from './documents';
 import type { MainModule } from './types';
 
 interface PaperRow {
@@ -378,7 +378,10 @@ export const paperModule: MainModule = {
 
     handle(Channels.renameDocument, async (_e, docId: string, fileName: string) => {
       const doc = getDocument(db, docId);
-      const target = uniquePath(join(dirname(doc.path), normalizePdfName(fileName)), doc.path);
+      const wanted = join(dirname(doc.path), normalizePdfName(fileName));
+      // 그 이름에 내용이 똑같은 파일이 이미 있으면 "(2)" 사본을 만들지 않고 그 파일을 쓴다 (지금 파일은 지우지 않음)
+      if (!samePath(wanted, doc.path) && (await hasSameContent(wanted, docId))) return updateDocPath(db, docId, wanted);
+      const target = uniquePath(wanted, doc.path);
       if (target === doc.path) return doc;
       await rename(doc.path, target);
       return updateDocPath(db, docId, target);
@@ -391,7 +394,11 @@ export const paperModule: MainModule = {
       if (!folder) return null;
       if (samePath(dirname(doc.path), folder)) return doc;
       await mkdir(folder, { recursive: true });
-      const target = uniquePath(join(folder, basename(doc.path)), doc.path);
+      const wanted = join(folder, basename(doc.path));
+      // 논문 폴더에 내용이 똑같은 파일이 이미 있으면 "(2)" 사본을 만들지 않고 그 파일을 쓴다 (옮기려던 파일은 그 자리에 둔다).
+      // 예전에는 "이름 (2).pdf" 사본이 생겼고, 사용자가 사본을 지우면 기록만 남아 "파일을 찾을 수 없음"이 됐다.
+      if (await hasSameContent(wanted, docId)) return updateDocPath(db, docId, wanted);
+      const target = uniquePath(wanted, doc.path);
       await moveFile(doc.path, target);
       return updateDocPath(db, docId, target);
     });
