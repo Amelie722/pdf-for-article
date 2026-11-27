@@ -377,6 +377,21 @@ export const translateModule: MainModule = {
               }
             }
           }
+          // 답에서 빠진 문장(짧은 표 칸이 많은 묶음에서 가끔 빠짐)은 모아서 한 번 더 요청한다.
+          // 빠진 채로 두면 번역본의 그 자리에 영어 원문이 그대로 남는다.
+          const missing = sents.filter((s) => !result[s.id]?.trim());
+          if (missing.length && !job.canceled) {
+            try {
+              const res = await c.run(TRANSLATE_SYSTEM, `<field>${fieldName || '(논문 분야)'}</field>\n<glossary>\n${glossary}\n</glossary>\n<sentences>\n${JSON.stringify(missing)}\n</sentences>`);
+              record(docId, 'translate', model, provider, res.usage);
+              const more = extractJson<Record<string, string>>(res.text);
+              for (const s of missing) if (more[s.id]?.trim()) result[s.id] = more[s.id];
+            } catch (err) {
+              console.warn('[translate] 빠진 문장 다시 요청 실패', err);
+            }
+            const still = missing.filter((s) => !result[s.id]?.trim()).length;
+            if (still) console.warn(`[translate] ${p.page}쪽: ${still}개 문장은 번역을 받지 못해 원문으로 둠`);
+          }
           if (job.canceled) break;
           db.run('INSERT OR REPLACE INTO translation_pages (doc_id, page, result) VALUES (?, ?, ?)', [docId, p.page, JSON.stringify(result)]);
           base += sentsOf(p);

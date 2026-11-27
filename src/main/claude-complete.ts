@@ -33,6 +33,7 @@ export function makeCompleter(settings: AppSettings, apiKey: string | null): Com
 
 function fakeCompleter(): Completer {
   const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const dropped = new Set<string>();
   return {
     abort: () => undefined,
     run: async (_system, prompt, onText) => {
@@ -50,7 +51,9 @@ function fakeCompleter(): Completer {
       const list = JSON.parse(m[1]) as Array<{ id: string; text: string }>;
       // 원문 길이의 절반쯤 되는 한글 (실제 번역과 비슷한 분량)
       const ko = '가나다라마바사아자차카타파하 ';
-      const out = Object.fromEntries(list.map((s) => [s.id, `[번역] ${ko.repeat(Math.max(1, Math.round((s.text.length * 0.5) / ko.length)))}`.trim()]));
+      // 시험용: PAPER_READER_FAKE_DROP=1이면 여러 문장 묶음에서 짧은 문장(표 칸)을 처음 한 번은 빼고 답한다 (실제 모델이 가끔 그러듯)
+      const drop = (t: string) => process.env.PAPER_READER_FAKE_DROP === '1' && list.length > 1 && t.length <= 14 && !dropped.has(t) && !!dropped.add(t);
+      const out = Object.fromEntries(list.filter((s) => !drop(s.text)).map((s) => [s.id, `[번역] ${ko.repeat(Math.max(1, Math.round((s.text.length * 0.5) / ko.length)))}`.trim()]));
       const text = JSON.stringify(out);
       // 진행 표시 시험용으로 조금씩 흘려 보낸다
       for (let i = 1; i <= 8; i++) {

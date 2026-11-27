@@ -270,13 +270,25 @@ function findTables(lines: Line[], mid: number, bodySize: number): { rest: Line[
           cells.push({ lines: [l], x0: l.x0, x1: l.x1, size: l.size, font: lineFont(l), cell: true });
           continue;
         }
-        cols.forEach((c, ci) => {
-          const its = l.items.filter((it) => {
-            const [a, b] = inkSpan(it);
-            const cx = (a + b) / 2;
-            return cx >= c[0] - 0.5 && cx <= c[1] + 0.5;
-          });
-          if (!its.some((it) => it.str.trim())) return;
+        // 띄어쓰기 정도로 붙어 있는 조각들(한 칸의 글)은 함께 움직인다: 덩어리가 시작하는 칸에 넣는다.
+        // (조각마다 따로 나누면 "Algorithmic thinking"처럼 칸 경계를 살짝 넘은 글의 뒷말이 옆 칸으로 가 버린다)
+        const groups: Item[][] = [];
+        for (const it of l.items) {
+          if (!it.str.trim()) continue;
+          const g = groups[groups.length - 1];
+          const prev = g?.[g.length - 1];
+          if (prev && inkSpan(it)[0] - inkSpan(prev)[1] < l.size * 0.7) g.push(it);
+          else groups.push([it]);
+        }
+        const byCol: Item[][] = cols.map(() => []);
+        for (const g of groups) {
+          const start = inkSpan(g[0])[0];
+          let ci = cols.findIndex((c) => start >= c[0] - 0.5 && start <= c[1] + 0.5);
+          if (ci < 0) ci = Math.max(0, cols.filter((c) => c[0] <= start).length - 1); // 빈 띠 안에서 시작하면 왼쪽 칸
+          byCol[ci].push(...g);
+        }
+        byCol.forEach((its, ci) => {
+          if (!its.length) return;
           perCol[ci].push({ items: its, x0: Math.min(...its.map((t) => t.x)), x1: Math.max(...its.map((t) => t.x + t.w)), y: l.y, size: Math.max(...its.map((t) => t.size)) });
         });
       }

@@ -9,7 +9,7 @@ const initSqlJs = require(path.join(project, 'node_modules/sql.js'));
 const results = [];
 const check = (n, ok, d = '') => (results.push(ok), console.log(ok ? 'PASS' : 'FAIL', n, d));
 (async () => {
-  const app = await electron.launch({ executablePath: path.join(project, 'node_modules/electron/dist/electron.exe'), args: [project], env: { ...process.env, PAPER_READER_DATA_DIR: dataDir, PAPER_READER_FAKE_TRANSLATE: '1' } });
+  const app = await electron.launch({ executablePath: path.join(project, 'node_modules/electron/dist/electron.exe'), args: [project], env: { ...process.env, PAPER_READER_DATA_DIR: dataDir, PAPER_READER_FAKE_TRANSLATE: '1', PAPER_READER_FAKE_DROP: '1' } });
   const win = await app.firstWindow();
   win.on('pageerror', (e) => console.log('[pageerror]', e.message));
   await win.waitForSelector('#lib-table');
@@ -58,6 +58,10 @@ const check = (n, ok, d = '') => (results.push(ok), console.log(ok ? 'PASS' : 'F
       const h = Math.min(A.y1, B.y1) - Math.max(A.y0, B.y0);
       if (w > 1 && h > 1.5) overlaps.push(`${A.text.slice(0, 20)} ↔ ${B.text.slice(0, 20)}`);
     }
+  // 가짜 번역이 짧은 칸을 일부러 한 번 빼고 답해도, 빠진 문장을 다시 요청해 모두 채운다
+  const res1 = JSON.parse(db.exec('SELECT result FROM translation_pages WHERE page = 1')[0].values[0][0]);
+  const missing1 = blocks.filter((b) => !b.skip).flatMap((b) => b.sentences).filter((s) => !res1[s.id]);
+  check('답에서 빠진 칸도 다시 요청해 모두 번역', !missing1.length, missing1.map((s) => s.text).join(', '));
   check('번역해서 그릴 덩어리끼리 겹치지 않음', !overlaps.length, overlaps.slice(0, 3).join(' | '));
 
   // ---- 예전 방식으로 번역한 논문을 새 방식으로 다시 번역: 이미 번역한 문장은 다시 쓰고, 새 문장만 번역 ----
