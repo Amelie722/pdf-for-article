@@ -22,7 +22,8 @@
   - 질문: `main/claude-session.ts`가 논문별 세션을 이어 쓴다(stream-json, `--resume`). 세션 ID는 `claude_sessions` 테이블.
   - 용어집·번역·컬렉션 추천(`modules/suggest.ts`, Haiku): `main/claude-complete.ts`의 한 번 호출. 시험에서는 `PAPER_READER_FAKE_CLAUDE=1`로 가짜 답.
   - 사용량은 `usage-store.ts`의 `recordUsage`로 모두 기록한다 (종류: ask/glossary/translate/suggest).
-- 3단계 번역: 화면 `translate-extract.ts`(블록·문장·위치 추출) → main `modules/translate.ts`(용어집·쪽 단위 번역, 쪽별 저장) → `translate-render.ts`(pdf-lib로 원본 위에 덮어 그리기, 한글 글꼴은 Windows 맑은 고딕). 문장 위치(`SentenceLink`)로 원문·번역 주석을 `link_id`로 묶는다.
+- 3단계 번역: 화면 `translate-extract.ts`(블록·문장·위치 추출, 표는 세로 빈 띠로 칸을 나눠 칸 단위 블록 `cell`) → main `modules/translate.ts`(용어집·쪽 단위 번역, 쪽별 저장) → `translate-render.ts`(pdf-lib로 원본 위에 덮어 그리기, 한글 글꼴은 Windows 맑은 고딕). 문장 위치(`SentenceLink`)로 원문·번역 주석을 `link_id`로 묶는다.
+  - 추출 방식을 바꾸면 `shared/translation.ts`의 `EXTRACT_VERSION`을 올린다. 예전 판 번역본은 번역 창에서 다시 번역을 권하고, 글이 같은 문장은 예전 번역을 다시 쓴다(`upgradeTranslation`).
 - Windows Git Bash의 heredoc 안 Python 문자열에서 역슬래시 이스케이프(줄바꿈 등)가 깨질 수 있다. 이스케이프가 든 코드는 Edit/Write 도구로 넣는다.
 
 ## 로드맵

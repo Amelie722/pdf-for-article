@@ -326,7 +326,11 @@ export const translateModule: RendererModule = {
         case 'done':
           html = `<p>번역본을 만들었습니다.</p><p class="hint">${escapeHtml(i.outPath)}</p><p class="hint">${escapeHtml(usageText(i))}</p>
             <p>위쪽 [원문 | 나란히 | 번역] 버튼으로 보기를 바꿀 수 있습니다. 한쪽에 하이라이트·메모하면 다른 쪽 같은 문장에도 함께 표시됩니다.</p>`;
-          acts = button('번역본 지우기', 'delete') + '<span class="spacer"></span>' + button('닫기', 'close', true);
+          if (i.extractOutdated)
+            html += `<div class="tr-upgrade"><p><b>표 안의 글도 번역할 수 있습니다.</b> 이 번역본은 예전 방식으로 만들어 표의 칸을 문단처럼 묶어 번역했습니다.
+              새 방식은 표를 칸 단위로 나눠 번역합니다.</p>
+              <p class="hint">이미 번역한 문장은 그대로 다시 쓰고, 새로 나뉜 표 칸만 Claude에게 보냅니다 (사용량 조금). 표 부분에 칠한 번역본 쪽 하이라이트는 위치가 조금 어긋날 수 있습니다.</p></div>`;
+          acts = button('번역본 지우기', 'delete') + '<span class="spacer"></span>' + button('닫기', 'close', !i.extractOutdated) + (i.extractOutdated ? button('표까지 다시 번역', 'upgrade', true) : '');
           break;
       }
       body.innerHTML = html;
@@ -404,6 +408,25 @@ export const translateModule: RendererModule = {
         info = await api.prepareTranslation(doc.id, [], { excludeRefs: true, field, regenerate: true });
         updateButton();
         renderDialog();
+      } else if (act === 'upgrade') {
+        // 새 방식으로 다시 추출 → 예전 번역 다시 쓰기 → 남은 문장만 번역
+        extracting = { page: 0, total: viewer.pdf!.numPages, startedAt: Date.now() };
+        let pages;
+        try {
+          pages = await extractForTranslation(viewer.pdf!, { excludeRefs: info?.excludeRefs ?? true }, (page, total) => {
+            extracting = { ...extracting!, page, total };
+            updateButton();
+            if (dlg.open) body.innerHTML = `<p>본문을 다시 분석하는 중입니다.</p>${progressHtml(info!)}`;
+          });
+        } finally {
+          extracting = null;
+        }
+        info = await api.upgradeTranslation(doc.id, pages);
+        await api.focusTranslation(doc.id, viewer.currentPage());
+        await api.startTranslation(doc.id, info.glossary, info.field);
+        await refresh();
+        dlg.close();
+        await loadTranslation(doc.id);
       } else if (act === 'cancel') {
         await api.cancelTranslation(doc.id);
       } else if (act === 'delete') {

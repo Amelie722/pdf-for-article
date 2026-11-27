@@ -119,7 +119,65 @@ async function dense() {
   fs.writeFileSync(path.join(out, 'dense.pdf'), await doc.save());
 }
 
+// 표가 있는 쪽: 칸 사이 빈틈이 있는 표, 칸 안 줄바꿈 표, 한 조각으로 붙은 숫자 표, 그 앞뒤 문단
+async function tables() {
+  const doc = await PDFDocument.create();
+  const font = await doc.embedFont(StandardFonts.TimesRoman);
+  const p = doc.addPage([595, 842]);
+  let y = 790;
+  const t = (s, x, size = 9) => p.drawText(s, { x, y, size, font });
+  const prose = [
+    'Computational thinking is widely regarded as a core competency for students in the age of artificial',
+    'intelligence. This study examined how an AI chatbot program affected high school students and their',
+    'problem solving. Table 1 summarizes the results of both groups before the program was conducted.',
+  ];
+  for (const l of prose) {
+    t(l, 60, 10);
+    y -= 14;
+  }
+  y -= 10;
+  t('TABLE 1 RESULTS BY GROUP IN THE PRE-TEST', 200, 8);
+  y -= 14;
+  const row = (cells) => {
+    for (const [s, x] of cells) t(s, x);
+    y -= 11;
+  };
+  row([['Factor', 60], ['Group', 200], ['N', 262], ['M', 302], ['SD', 342]]);
+  row([['Abstraction', 60], ['Con.', 200], ['42', 262], ['3.69', 302], ['.78', 342]]);
+  row([['Exp.', 200], ['53', 262], ['3.76', 302], ['.78', 342]]);
+  row([['Algorithmic thinking', 60], ['Con.', 200], ['42', 262], ['3.60', 302], ['.80', 342]]);
+  row([['Exp.', 200], ['53', 262], ['3.53', 302], ['.83', 342]]);
+  y -= 14;
+  t('TABLE 2 SUBJECTS FOR AI CONVERGENCE', 200, 8);
+  y -= 14;
+  row([['Subject', 60], ['Achievement Criteria', 180]]);
+  row([['Convergence', 60], ['You can investigate cases of the use', 180]]);
+  row([['Science', 60], ['of digital tools including AI and evaluate', 180]]);
+  row([['Exploration', 60], ['their significance in scientific inquiry.', 180]]);
+  row([['Creative', 60], ['Through engineering design projects, students', 180]]);
+  row([['Engineering', 60], ['explore and solve complex problems.', 180]]);
+  y -= 14;
+  t('TABLE 3 CONSISTS OF CTS', 200, 8);
+  y -= 14;
+  // 칸이 한 조각으로 붙어 나오는 표 (띄어쓰기로만 칸을 나눔)
+  for (const s of ['Factor     N     Alpha', 'Abstraction     3     .86', 'Decomposition     3     .85', 'Evaluation     4     .90']) {
+    t(s, 60);
+    y -= 11;
+  }
+  y -= 14;
+  const after = [
+    'In the pre-test, the control group scored slightly higher than the experimental group. However, the',
+    'difference was not statistically significant, which confirms that both groups were comparable.',
+  ];
+  for (const l of after) {
+    t(l, 60, 10);
+    y -= 14;
+  }
+  fs.writeFileSync(path.join(out, 'tables.pdf'), await doc.save());
+}
+
 (async () => {
+  await tables();
   await dense();
   await noDoi();
   await english();

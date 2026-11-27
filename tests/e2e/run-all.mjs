@@ -65,6 +65,12 @@ const clPdf = join(work, 'cl', 'dense.pdf');
 copyFileSync(join(fixtures, 'dense.pdf'), clPdf);
 results.push(run('문서 닫기 (글자 많은 번역본)', 'close-test.js', [project, join(work, 'cl', 'data'), clPdf]));
 
+// 8) 표 번역: 표를 칸 단위로 나눠 번역
+mkdirSync(join(work, 'tb'), { recursive: true });
+const tbPdf = join(work, 'tb', 'tables.pdf');
+copyFileSync(join(fixtures, 'tables.pdf'), tbPdf);
+results.push(run('표 번역 (칸 단위)', 'table-test.js', [project, join(work, 'tb', 'data'), tbPdf]));
+
 console.log('\n=== 요약 ===');
 for (const r of results) console.log(`${r.ok ? '통과' : '실패'}  ${r.name}`);
 const failed = results.filter((r) => !r.ok).length;

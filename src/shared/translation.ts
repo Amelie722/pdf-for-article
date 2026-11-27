@@ -25,6 +25,8 @@ export interface TBlock {
   skip?: SkipReason;
   /** 블록 뒤 배경색 [r, g, b] (0~1). 원문을 덮을 때 이 색을 쓴다 (없으면 흰색) */
   bg?: [number, number, number];
+  /** 표의 한 칸 (짧게 번역, 통계 기호는 그대로) */
+  cell?: boolean;
 }
 
 export interface TPage {
@@ -75,6 +77,10 @@ export interface TranslationInfo {
   error?: string;
   usage: UsageTotal;
   live?: LiveProgress;
+  /** 예전 추출 방식으로 번역함 (표 칸 번역 등 개선 전) */
+  extractOutdated?: boolean;
+  /** 참고문헌 목록을 번역하지 않음 (처음 번역할 때 고른 값) */
+  excludeRefs?: boolean;
 }
 
 /** 문장 하나의 원문·번역 위치 (하이라이트 연결용) */
@@ -96,6 +102,12 @@ export interface OpenedTranslation {
   /** 번역문을 덮어 그린 영역 (쪽 번호, 쪽 대비 비율). 이 안의 원문 글자는 가려져 있어 선택되지 않게 한다 */
   covers: Array<{ page: number; x: number; y: number; w: number; h: number }>;
 }
+
+/**
+ * 번역용 추출 방식의 판. 추출을 고치면 올린다 (2: 표를 칸 단위로).
+ * 예전 판으로 번역한 논문은 '새 방식으로 다시 번역'을 권하고, 이미 번역한 문장은 다시 쓴다.
+ */
+export const EXTRACT_VERSION = 2;
 
 export interface TranslateOptions {
   /** 참고문헌 목록은 번역하지 않음 (기본 true) */

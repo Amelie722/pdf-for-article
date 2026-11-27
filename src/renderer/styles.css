@@ -562,3 +562,7 @@ dialog input:not([type=checkbox]):not([type=radio]), dialog select { padding: 6p
 .sug-chip.on:hover { background: var(--accent-strong); }
 .sug-chip.new { border-style: dashed; }
 .sug-reason { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 번역 창: 새 방식으로 다시 번역 안내 */
+.tr-upgrade { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: #f7f9ff; border: 1px solid #dfe7fb; }
+.tr-upgrade p { margin: 4px 0; }

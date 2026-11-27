@@ -322,6 +322,8 @@ export interface Api {
   openTranslation(docId: string): Promise<OpenedTranslation | null>;
   /** 번역 기록·번역본 삭제 */
   deleteTranslation(docId: string): Promise<void>;
+  /** 새 추출 방식으로 다시 번역할 준비: 예전 번역에서 글이 같은 문장은 그대로 다시 쓰고, 새로 생긴 문장만 남긴다 */
+  upgradeTranslation(docId: string, pages: TPage[]): Promise<TranslationInfo>;
   onTranslationEvent(cb: (info: TranslationInfo) => void): void;
   clearChat(docId: string): Promise<void>;
   /** 답변은 onAskEvent로 조금씩 온다 */
@@ -382,6 +384,7 @@ export const Channels = {
   focusTranslation: 'translate:focus',
   openTranslation: 'translate:open',
   deleteTranslation: 'translate:delete',
+  upgradeTranslation: 'translate:upgrade',
   translationEvent: 'translate:event',
   clearChat: 'ask:clear',
   ask: 'ask:send',

@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import { readFile, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 import { Notification } from 'electron';
+import { EXTRACT_VERSION } from '../../shared/translation';
 import type { GlossaryEntry, LiveProgress, OpenedTranslation, SentenceLink, TPage, TranslateOptions, TranslationInfo, TranslationStatus } from '../../shared/translation';
 import { Channels } from '../../shared/types';
 import { CompleteError, extractJson, makeCompleter, type Completer } from '../claude-complete';
@@ -111,7 +112,9 @@ const TRANSLATE_SYSTEM = `당신은 학술 논문 전문 번역가입니다. 영
 - 문장이 줄바꿈 때문에 중간에 잘려 있어도 그 id의 글만 번역합니다 (앞뒤 문장과 합치지 않음).
 - 제목·소제목·캡션은 짧고 간결하게 옮깁니다.
 - 이미 한국어인 문장은 그대로 둡니다.
-- 글머리 기호·특수 기호(▪, ➢, ✓ 등)는 •, -, → 처럼 흔한 비슷한 기호로 바꿔도 됩니다.`;
+- 글머리 기호·특수 기호(▪, ➢, ✓ 등)는 •, -, → 처럼 흔한 비슷한 기호로 바꿔도 됩니다.
+- "cell": true 인 항목은 표의 한 칸입니다. 칸이 좁으므로 짧은 명사형으로 옮기고("~다"로 끝맺지 않음), 원문 병기는 하지 않습니다.
+  통계 기호(M, SD, N, t, p, F, df, α 등)와 숫자는 그대로 둡니다. Exp./Con.(실험집단/통제집단), Pre/Post(사전/사후)처럼 줄인 말은 "실험", "통제", "사전", "사후"처럼 짧게 옮깁니다.`;
 
 /** 번역본 그리기 방식 버전. 바뀌면 예전에 만든 번역본을 저장된 번역으로 다시 그린다 (Claude 호출 없음) */
 const RENDER_VERSION = 3;
@@ -130,6 +133,9 @@ interface Row {
   links: string;
   error: string;
 }
+
+/** 문장 글 비교용 (띄어쓰기 차이 무시) */
+const sameText = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 const translatable = (pages: TPage[]) => pages.filter((p) => p.blocks.some((b) => !b.skip && b.sentences.length));
 
@@ -191,6 +197,8 @@ export const translateModule: MainModule = {
         error: r.error || undefined,
         usage,
         live: live.get(docId),
+        extractOutdated: (opts as { extractVersion?: number }).extractVersion !== EXTRACT_VERSION,
+        excludeRefs: opts.excludeRefs ?? true,
       };
     };
 
@@ -243,7 +251,8 @@ export const translateModule: MainModule = {
       const prevOpts = cur ? (JSON.parse(cur.options || '{}') as TranslateOptions) : {};
       if (!pages.length && cur) pages = JSON.parse(cur.pages) as TPage[]; // 분야만 바꿔 다시 만들 때
       const field = (opts.field ?? '').trim();
-      setRow(docId, { status: 'glossary', options: JSON.stringify({ ...prevOpts, ...opts, field, regenerate: undefined }), pages: JSON.stringify(pages), error: '' });
+      const extractVersion = pagesIn.length ? EXTRACT_VERSION : (prevOpts as { extractVersion?: number }).extractVersion;
+      setRow(docId, { status: 'glossary', options: JSON.stringify({ ...prevOpts, ...opts, field, regenerate: undefined, extractVersion }), pages: JSON.stringify(pages), error: '' });
       setLive(docId, { stage: 'glossary', stageStartedAt: Date.now() });
       emit(docId);
       const sample = translatable(pages)
@@ -322,11 +331,18 @@ export const translateModule: MainModule = {
       try {
         for (let p = nextPage(); p; p = nextPage()) {
           if (job.canceled) break;
-          const sents = p.blocks.filter((b) => !b.skip).flatMap((b) => b.sentences.map((s) => ({ id: s.id, text: s.text })));
-          let pageDone = 0;
-          progress(base, p.page);
-          emit(docId);
+          const all = p.blocks.filter((b) => !b.skip).flatMap((b) => b.sentences.map((s) => ({ id: s.id, text: s.text, ...(b.cell ? { cell: true } : {}) })));
           const result: Record<string, string> = {};
+          // 새 방식으로 다시 번역할 때: 예전 번역에 같은 글이 있으면 그대로 쓰고, 없는 문장만 Claude에 보낸다
+          const reuse = (JSON.parse(row(docId)!.options || '{}') as { reuse?: Record<string, string> }).reuse ?? {};
+          for (const s of all) {
+            const ko = reuse[sameText(s.text)];
+            if (ko) result[s.id] = ko;
+          }
+          const sents = all.filter((s) => !result[s.id]);
+          let pageDone = all.length - sents.length;
+          progress(base + pageDone, p.page);
+          emit(docId);
           // 쪽 안에서도 너무 길면 나눠 보낸다
           const chunks: (typeof sents)[] = [];
           let cur: typeof sents = [];
@@ -372,6 +388,8 @@ export const translateModule: MainModule = {
         if (job.canceled) {
           setRow(docId, { status: 'canceled' });
         } else {
+          const o2 = JSON.parse(row(docId)!.options || '{}');
+          if (o2.reuse) setRow(docId, { options: JSON.stringify({ ...o2, reuse: undefined }) });
           setRow(docId, { status: 'rendering' });
           setLive(docId, { stage: 'render', stageStartedAt: Date.now(), etaMs: null });
           emit(docId);
@@ -437,6 +455,31 @@ export const translateModule: MainModule = {
       setRow(docId, { status: 'translating', glossary: JSON.stringify(glossary), error: '' });
       emit(docId);
       void translatePages(docId);
+    });
+
+    handle(Channels.upgradeTranslation, async (_e, docId: string, pagesIn: TPage[]): Promise<TranslationInfo> => {
+      const r = row(docId);
+      if (!r || jobs.has(docId) || !pagesIn.length) return info(docId);
+      // 예전 번역: 원문 글 → 번역문
+      const oldPages = JSON.parse(r.pages) as TPage[];
+      const oldKo: Record<string, string> = {};
+      for (const pr of db.all<{ result: string }>('SELECT result FROM translation_pages WHERE doc_id = ?', [docId])) Object.assign(oldKo, JSON.parse(pr.result));
+      const reuse: Record<string, string> = {};
+      for (const p of oldPages) for (const b of p.blocks) for (const s of b.sentences) if (oldKo[s.id]) reuse[sameText(s.text)] = oldKo[s.id];
+      // 새 추출로 바꾸고, 모든 문장을 예전 번역으로 채울 수 있는 쪽은 바로 끝난 쪽으로 저장
+      db.run('DELETE FROM translation_pages WHERE doc_id = ?', [docId]);
+      const left: Record<string, string> = {};
+      for (const p of translatable(pagesIn)) {
+        const sents = p.blocks.filter((b) => !b.skip).flatMap((b) => b.sentences);
+        const result: Record<string, string> = {};
+        for (const s of sents) if (reuse[sameText(s.text)]) result[s.id] = reuse[sameText(s.text)];
+        if (Object.keys(result).length === sents.length) db.run('INSERT INTO translation_pages (doc_id, page, result) VALUES (?, ?, ?)', [docId, p.page, JSON.stringify(result)]);
+        else for (const s of sents) if (result[s.id]) left[sameText(s.text)] = result[s.id];
+      }
+      const o = JSON.parse(r.options || '{}');
+      setRow(docId, { pages: JSON.stringify(pagesIn), options: JSON.stringify({ ...o, extractVersion: EXTRACT_VERSION, reuse: left }), status: 'review', error: '' });
+      emit(docId);
+      return info(docId);
     });
 
     handle(Channels.cancelTranslation, (_e, docId: string) => {
