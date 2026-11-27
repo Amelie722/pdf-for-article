@@ -61,11 +61,11 @@ function setRow(db: Db, docId: string, s: { path: string; status: string; error?
   );
 }
 
-/** MD를 만들 대상: 라이브러리에 있는 논문 (삭제한 것·일반 문서는 빼고) */
+/** MD를 만들 대상: 라이브러리에 있는 모든 문서 (논문·일반 문서 모두, 라이브러리에서 삭제한 것만 뺀다) */
 function targets(db: Db): Array<{ id: string; title: string; file_name: string }> {
   return db.all(
-    `SELECT d.id, COALESCE(NULLIF(p.title, ''), d.file_name) AS title, d.file_name FROM documents d JOIN papers p ON p.doc_id = d.id
-      WHERE d.${ACTIVE_DOC} AND p.is_paper = 1 ORDER BY d.added_at DESC`,
+    `SELECT d.id, COALESCE(NULLIF(p.title, ''), d.file_name) AS title, d.file_name FROM documents d LEFT JOIN papers p ON p.doc_id = d.id
+      WHERE d.${ACTIVE_DOC} ORDER BY d.added_at DESC`,
   );
 }
 
@@ -115,9 +115,12 @@ export const markdownModule: MainModule = {
 
     handle(Channels.markdownSource, async (_e, docId: string): Promise<MarkdownSource> => {
       const doc = getDocument(db, docId);
-      const p = getPaper(db, docId);
+      // 일반 문서는 논문 판정 때 추측한 서지(제목·연도 등)가 틀리기 쉬워 쓰지 않는다 (제목은 파일 이름)
+      const found = getPaper(db, docId);
+      const p = found?.isPaper ? found : null;
       const meta: MarkdownMeta = {
         docId,
+        isPaper: !!p,
         fileName: doc.fileName,
         title: p?.title ?? '',
         authors: (p?.authors ?? []).map(formatAuthor),

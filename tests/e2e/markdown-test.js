@@ -1,4 +1,4 @@
-// 논문 → MD: PDF 옆에 MD 만들기(쪽 표시·절 제목·서지 머리), 글자 없는 PDF 표시, 이름 변경 따라가기,
+// 문서 → MD (논문·일반 문서 모두): PDF 옆에 MD 만들기(쪽 표시·절 제목·서지 머리), 글자 없는 PDF 표시, 이름 변경 따라가기,
 // 파일이 없어지면 다시 만들 대상, 라이브러리 삭제(파일도 휴지통) 때 MD도 휴지통으로.
 // 창은 화면 밖·투명·포커스 없음으로 띄우고 정말 안 보이는지 먼저 확인한다.
 // 실행: node tests/e2e/markdown-test.js <프로젝트> <작업 폴더> <시험용 PDF 폴더>
@@ -88,6 +88,18 @@ fs.copyFileSync(path.join(fixtures, '다운로드_123.pdf'), ko);
   check('목록에 "MD 글자 없음" 표시', /MD 글자 없음/.test(await win.textContent(`#lib-table tr[data-id="${scanId}"]`)));
   check('라이브러리 머리에 글자 없음 수', /글자 없음 1/.test((await win.textContent('#lib-md-status')) ?? '') && (await win.isVisible('#lib-md-status')));
   check('다 만든 뒤 만들 대상 없음', (await win.evaluate(() => window.api.markdownPending())).length === 0);
+
+  // 논문이 아닌 문서도: 새로 열면(라이브러리에 들어오면) 곧 MD가 만들어진다 (kind: document)
+  const plain = path.join(docs, 'receipt.pdf');
+  fs.copyFileSync(path.join(fixtures, 'receipt.pdf'), plain);
+  await app.evaluate(({ BrowserWindow }, p) => BrowserWindow.getAllWindows()[0].webContents.send('documents:open-path-event', p), plain);
+  const plainMd = path.join(docs, 'receipt.md');
+  for (let k = 0; k < 40 && !fs.existsSync(plainMd); k++) await win.waitForTimeout(250);
+  const plainText = fs.existsSync(plainMd) ? fs.readFileSync(plainMd, 'utf8') : '';
+  check('일반 문서도 새로 들어오면 곧 MD (kind: document)', /kind: document/.test(plainText) && /<!-- p\.1 -->/.test(plainText), plainText.slice(0, 160).replace(/\n/g, ' | '));
+  check('논문 MD에는 kind: paper', /kind: paper/.test(enText));
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('menu:command', 'home'));
+  await win.waitForTimeout(400);
 
   // 이름 변경 → MD도 따라감
   await win.evaluate(async (id) => {

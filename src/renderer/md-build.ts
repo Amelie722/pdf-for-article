@@ -168,7 +168,8 @@ type Piece = { kind: 'text' | 'heading' | 'raw'; text: string; level?: number };
 
 export function buildMarkdown(input: LayoutPage[], meta: MarkdownMeta, now = new Date()): BuiltMarkdown {
   const letters = input.reduce((n, p) => n + p.blocks.reduce((m, b) => m + (b.text.match(/[A-Za-z가-힣]/g)?.length ?? 0), 0), 0);
-  if (letters < 30) return { status: 'notext', md: '', sections: [] };
+  // 스캔본은 글자가 거의 0이다. 짧은 일반 문서(영수증 등)를 "글자 없음"으로 잘못 보지 않게 문턱은 낮게 둔다
+  if (letters < 10) return { status: 'notext', md: '', sections: [] };
 
   const pages = removeMargins(input);
   const body = bodyOf(pages);
@@ -268,6 +269,7 @@ export function buildMarkdown(input: LayoutPage[], meta: MarkdownMeta, now = new
   const head = [
     '---',
     `title: ${yamlStr(title)}`,
+    `kind: ${meta.isPaper ? 'paper' : 'document'}`,
     `authors: [${meta.authors.map(yamlStr).join(', ')}]`,
     `year: ${meta.year ?? ''}`,
     `journal: ${yamlStr(meta.journal)}`,

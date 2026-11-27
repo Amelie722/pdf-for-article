@@ -30,6 +30,8 @@ export interface MarkdownSource {
 
 export interface MarkdownMeta {
   docId: string;
+  /** 논문인지 일반 문서인지 (MD 머리에 kind로 적는다) */
+  isPaper: boolean;
   fileName: string;
   title: string;
   authors: string[];
@@ -48,7 +50,7 @@ export interface MarkdownResult {
 
 /** 일괄 변환 진행 상황 */
 export interface MarkdownSummary {
-  /** MD를 만들 대상(논문) 수 */
+  /** MD를 만들 대상(라이브러리의 모든 문서) 수 */
   total: number;
   /** 지금 버전으로 다 만든 수 (글자 없음 포함) */
   done: number;
