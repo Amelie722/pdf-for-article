@@ -2,7 +2,8 @@
 import { shell } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, renameSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
+import { getMarkdownState, listMarkdownStates } from './markdown';
 import { Channels, Collection, DeleteResult, LibraryItem } from '../../shared/types';
 import { ACTIVE_DOC, DocRow, getDocument, toRecord } from './documents';
 import { listPapers } from './paper';
@@ -40,6 +41,7 @@ export const libraryModule: MainModule = {
         anns.get(a.doc_id)!.push(a);
       }
       const papers = listPapers(db);
+      const mds = listMarkdownStates(db);
       const translated = new Set(db.all<{ doc_id: string }>("SELECT doc_id FROM translations WHERE status = 'done'").map((r) => r.doc_id));
       return db.all<DocRow>(`SELECT * FROM documents WHERE ${ACTIVE_DOC} ORDER BY added_at DESC`).map((r) => {
         const list = anns.get(r.id) ?? [];
@@ -56,6 +58,7 @@ export const libraryModule: MainModule = {
           noteCount: notes.length,
           preview,
           annotationText: list.map((a) => `${a.text} ${a.note}`).join(' '),
+          markdown: mds.get(r.id) ?? null,
         };
       });
     });
@@ -114,7 +117,10 @@ export const libraryModule: MainModule = {
         res.deleted++;
         if (!opts?.trashFiles) continue;
         const ko = db.get<{ out_path: string }>('SELECT out_path FROM translations WHERE doc_id = ?', [id])?.out_path ?? '';
-        for (const p of [row.path, ko]) {
+        // 논문 MD도 함께 (앱 데이터 폴더에 둔 MD는 PDF 옆 파일이 아니므로 그대로 둔다)
+        const md = getMarkdownState(db, id);
+        const mdBeside = md?.status === 'ok' && md.path && dirname(md.path).toLowerCase() === dirname(row.path).toLowerCase() ? md.path : '';
+        for (const p of [row.path, ko, mdBeside]) {
           if (!p || !existsSync(p)) continue;
           try {
             // 시험에서는 내 휴지통을 어지르지 않게 시험 폴더 안의 가짜 휴지통으로 옮긴다

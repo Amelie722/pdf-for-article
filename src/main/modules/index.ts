@@ -3,6 +3,7 @@ import { annotationsModule } from './annotations';
 import { askModule } from './ask';
 import { documentsModule } from './documents';
 import { libraryModule } from './library';
+import { markdownModule } from './markdown';
 import { paperModule } from './paper';
 import { settingsModule } from './settings';
 import { suggestModule } from './suggest';
@@ -11,4 +12,4 @@ import { watchModule } from './watch';
 import { usageModule } from './usage';
 import type { MainModule } from './types';
 
-export const modules: MainModule[] = [documentsModule, annotationsModule, paperModule, libraryModule, settingsModule, askModule, usageModule, translateModule, suggestModule, watchModule];
+export const modules: MainModule[] = [documentsModule, annotationsModule, paperModule, libraryModule, settingsModule, askModule, usageModule, translateModule, suggestModule, watchModule, markdownModule];

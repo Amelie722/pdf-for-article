@@ -149,6 +149,15 @@ const MIGRATIONS: string[] = [
   // 부모를 잃은 하위 컬렉션은 지우지 않고 맨 위로 올린다 (화면에 안 보이던 것을 잃지 않게).
   `DELETE FROM collection_items WHERE collection_id NOT IN (SELECT id FROM collections) OR doc_id NOT IN (SELECT id FROM documents);
    UPDATE collections SET parent_id = NULL WHERE parent_id IS NOT NULL AND parent_id NOT IN (SELECT id FROM collections);`,
+  // v11: 논문 → Markdown 파일 (경로·상태·변환기 버전)
+  `CREATE TABLE markdown (
+     doc_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+     path TEXT NOT NULL DEFAULT '',
+     status TEXT NOT NULL,
+     version INTEGER NOT NULL,
+     error TEXT NOT NULL DEFAULT '',
+     updated_at TEXT NOT NULL
+   );`,
 ];
 
 export class Db {

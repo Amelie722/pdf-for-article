@@ -33,6 +33,7 @@
 - 다운로드 폴더 지켜보기: `main/modules/watch.ts` (시험의 임시 데이터 폴더에서는 기본으로 꺼짐).
 - 앱 아이콘: `build/icon.svg`를 고친 뒤 `node_modules\electron\dist\electron.exe tools/make-icon.cjs`로 `icon.ico`·`icon.png`를 다시 만든다.
 - Windows Git Bash의 heredoc 안 Python 문자열에서 역슬래시 이스케이프(줄바꿈 등)가 깨질 수 있다. 이스케이프가 든 코드는 Edit/Write 도구로 넣는다.
+- 논문 MD(여러 논문 비교 기능의 재료): 화면 `modules/markdown.ts`가 백그라운드로 `translate-extract.ts`의 `extractLayout` → `md-build.ts`(쪽 표시 `<!-- p.N -->`, 절 제목, 머리말 제거, 2단 읽기 순서, 표) → main `modules/markdown.ts`가 PDF 옆 `이름.md`에 쓴다(못 쓰면 앱 데이터 `markdown\문서ID.md`). 변환 방식을 바꾸면 `shared/markdown.ts`의 `MD_VERSION`을 올린다(켤 때 다시 만듦).
 
 ## 로드맵
 1. (완료 v0.1.0) 리더, 하이라이트·메모, 모아보기

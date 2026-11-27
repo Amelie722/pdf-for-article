@@ -515,3 +515,88 @@ export async function extractForTranslation(
   }
   return pages;
 }
+
+// ---- MD 변환용 배치(레이아웃) 추출 ----
+// 번역용 추출과 같은 줄·블록·표 찾기를 쓰되, 배경색을 알려고 쪽을 그리는 일은 하지 않는다 (빠르고 가볍게).
+
+/** 쪽 위 글 덩어리 하나 (좌표는 PDF 단위, y는 위로 갈수록 큼) */
+export interface LayoutBlock {
+  text: string;
+  size: number;
+  x0: number;
+  x1: number;
+  top: number;
+  bottom: number;
+  lines: number;
+  /** 대표 글꼴 이름 (본문과 다른 글꼴의 짧은 줄 = 소제목 후보) */
+  font: string;
+  /** 표의 한 칸 */
+  cell?: boolean;
+}
+
+export interface LayoutPage {
+  page: number;
+  /** [x0, y0, x1, y1] */
+  view: [number, number, number, number];
+  blocks: LayoutBlock[];
+}
+
+/** 블록 글자: 줄 끝 하이픈은 이어 붙이고, 줄과 줄·조각 사이에는 띄어쓰기를 넣는다 */
+function blockText(b: RawBlock): string {
+  let out = '';
+  b.lines.forEach((l, li) => {
+    if (li > 0) {
+      const prevItem = b.lines[li - 1].items[b.lines[li - 1].items.length - 1];
+      const next = l.items[0]?.str ?? '';
+      if (/[A-Za-z]-$/.test(out) && /^[a-z]/.test(next)) out = out.slice(0, -1);
+      // 한글은 낱말 가운데에서도 줄이 바뀐다 (글자 단위 줄바꿈). 줄 끝에 띄어쓰기가 없으면 붙여 쓴다
+      // (단, 앞 줄이 조사·어미(는·은·을·를·의·에·와·과·며)로 끝나거나 다음 줄이 '및·등'으로 시작하면 낱말 경계로 보고 띄운다)
+      else if (!(/[가-힣]$/.test(out) && /^[가-힣]/.test(next) && !/\s$/.test(prevItem?.str ?? '') && !/[는은을를의에와과며]$/.test(out) && !/^(및|등|또는)/.test(next))) out += ' ';
+    }
+    l.items.forEach((it, ii) => {
+      if (ii > 0) {
+        const prev = l.items[ii - 1];
+        const gap = it.x - (prev.x + prev.w);
+        if (gap > it.size * 0.15 && !/\s$/.test(prev.str) && !/^\s/.test(it.str)) out += ' ';
+      }
+      out += it.str.replace(/[-�]/g, '•');
+    });
+  });
+  return out.replace(/\s+/g, ' ').trim();
+}
+
+export async function extractLayout(pdf: PDFDocumentProxy, onPage?: (page: number, total: number) => void): Promise<LayoutPage[]> {
+  const pages: LayoutPage[] = [];
+  for (let p = 1; p <= pdf.numPages; p++) {
+    onPage?.(p, pdf.numPages);
+    const page = await pdf.getPage(p);
+    const vp = page.getViewport({ scale: 1 });
+    const [vx0, vy0, vx1, vy1] = vp.viewBox as [number, number, number, number];
+    const content = await page.getTextContent();
+    const items: Item[] = [];
+    for (const raw of content.items as any[]) {
+      if (!('str' in raw) || !raw.str) continue;
+      const t = raw.transform as number[];
+      const size = Math.hypot(t[2], t[3]) || Math.abs(t[3]) || raw.height || 10;
+      if (Math.abs(t[1]) > 0.01) continue; // 회전된 글자(세로 여백 문구 등)는 제외
+      items.push({ str: raw.str, x: t[4], y: t[5], w: raw.width, size, font: String(raw.fontName ?? '') });
+    }
+    const { rest, cells } = findTables(toLines(items), vx0 + (vx1 - vx0) / 2, median(items.map((i) => i.size)));
+    const blocks = [...splitNumberRows(toBlocks(rest)), ...cells]
+      .map((b): LayoutBlock => ({
+        text: blockText(b),
+        size: b.size,
+        x0: b.x0,
+        x1: b.x1,
+        top: b.lines[0].y + b.size * 0.85,
+        bottom: b.lines[b.lines.length - 1].y - b.size * 0.25,
+        lines: b.lines.length,
+        font: b.font,
+        ...(b.cell ? { cell: true } : {}),
+      }))
+      .filter((b) => b.text);
+    pages.push({ page: p, view: [vx0, vy0, vx1, vy1], blocks });
+    page.cleanup();
+  }
+  return pages;
+}

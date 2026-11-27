@@ -52,7 +52,12 @@ const progressHtml = (it: LibraryItem) => {
 /** 제목 옆 작은 표시: 번역본·메모 수 */
 const extrasHtml = (it: LibraryItem) =>
   (it.hasTranslation ? '<span class="mini-tag ko" title="한국어 번역본 있음">번역본</span>' : '') +
-  (it.annotationCount ? `<span class="mini-tag" title="하이라이트·메모">✎ ${it.annotationCount}</span>` : '');
+  (it.annotationCount ? `<span class="mini-tag" title="하이라이트·메모">✎ ${it.annotationCount}</span>` : '') +
+  (it.markdown?.status === 'notext'
+    ? '<span class="mini-tag warn" title="글자가 없는 PDF(스캔 등)라 비교용 MD를 만들지 못했습니다">MD 글자 없음</span>'
+    : it.markdown?.status === 'error'
+      ? `<span class="mini-tag warn" title="${escapeHtml(it.markdown.error || 'MD를 만들지 못했습니다')}">MD 실패</span>`
+      : '');
 
 /** 등재 표시 (등재 목록을 가져온 뒤에만 보인다) */
 const indexHtml = (it: LibraryItem) => {

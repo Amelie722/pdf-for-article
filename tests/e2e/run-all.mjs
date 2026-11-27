@@ -88,6 +88,10 @@ results.push(run('첫 실행·다운로드 도착·읽기 상태', 'ux-test.js',
 mkdirSync(join(work, 'del'), { recursive: true });
 results.push(run('라이브러리 삭제·컬렉션 칩·일반 문서 컬렉션', 'delete-test.js', [project, join(work, 'del'), fixtures]));
 
+// 11) 논문 → MD (쪽 표시·절 제목·글자 없는 PDF·이름 변경·삭제 따라가기)
+mkdirSync(join(work, 'md'), { recursive: true });
+results.push(run('논문 MD 만들기', 'markdown-test.js', [project, join(work, 'md'), fixtures]));
+
 console.log('\n=== 요약 ===');
 for (const r of results) console.log(`${r.ok ? '통과' : '실패'}  ${r.name}`);
 const failed = results.filter((r) => !r.ok).length;

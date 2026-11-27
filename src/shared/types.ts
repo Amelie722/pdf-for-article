@@ -1,4 +1,5 @@
 import type { GlossaryEntry, OpenedTranslation, TPage, TranslateOptions, TranslationInfo } from './translation';
+import type { MarkdownResult, MarkdownSource, MarkdownState, MarkdownSummary } from './markdown';
 
 // main과 renderer가 함께 쓰는 데이터 형태.
 // 기능을 추가할 때는 여기에 타입을 먼저 정의한다.
@@ -149,6 +150,8 @@ export interface LibraryItem {
   preview: Array<{ text: string; note: string; color: string; page: number }>;
   /** 검색용: 이 문서의 하이라이트 원문과 메모 전체 */
   annotationText: string;
+  /** 논문 MD 파일 상태 (아직 안 만들었으면 null) */
+  markdown: MarkdownState | null;
 }
 
 /** 라이브러리에서 삭제한 결과 */
@@ -334,6 +337,17 @@ export interface Api {
    */
   deleteDocuments(docIds: string[], opts: { trashFiles: boolean }): Promise<DeleteResult>;
   restoreDocuments(docIds: string[]): Promise<void>;
+
+  // 논문 → Markdown (쪽·절을 살린 글 파일. 여러 논문 비교용 재료)
+  /** MD를 (다시) 만들어야 하는 논문 */
+  markdownPending(): Promise<string[]>;
+  /** 변환할 PDF 내용과 서지 */
+  markdownSource(docId: string): Promise<MarkdownSource>;
+  /** 화면에서 만든 MD를 PDF 옆에 쓴다 (글자 없음·실패도 기록) */
+  saveMarkdown(docId: string, res: MarkdownResult): Promise<MarkdownState | null>;
+  /** PDF 이름·위치가 바뀌었으면 MD도 따라 옮긴다 */
+  followMarkdown(docId: string): Promise<MarkdownState | null>;
+  markdownSummary(): Promise<MarkdownSummary>;
   /** 탐색기에서 파일 위치 열기 */
   revealDocument(docId: string): Promise<void>;
   /** 중요 표시(★) 켜기·끄기 */
@@ -427,6 +441,11 @@ export const Channels = {
   revealDocument: 'library:reveal',
   deleteDocuments: 'library:delete-documents',
   restoreDocuments: 'library:restore-documents',
+  markdownPending: 'markdown:pending',
+  markdownSource: 'markdown:source',
+  saveMarkdown: 'markdown:save',
+  followMarkdown: 'markdown:follow',
+  markdownSummary: 'markdown:summary',
   setStarred: 'library:set-starred',
   getSettings: 'settings:get',
   setClaudeModel: 'settings:set-model',
