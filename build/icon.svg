@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- 논문 리더 아이콘: 파란 바탕 위 논문 한 장(접힌 모서리) + 영문 줄과 한글 "가" (원문과 번역) -->
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3b7cf5"/>
+      <stop offset="1" stop-color="#1e4fc2"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#eef3ff"/>
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#bg)"/>
+  <path d="M70 46 h88 l40 40 v118 a12 12 0 0 1 -12 12 h-116 a12 12 0 0 1 -12 -12 v-146 a12 12 0 0 1 12 -12 z" fill="url(#paper)"/>
+  <path d="M158 46 v28 a12 12 0 0 0 12 12 h28 z" fill="#c9d8fb"/>
+  <rect x="80" y="82" width="58" height="9" rx="4.5" fill="#9fb6e9"/>
+  <rect x="80" y="102" width="90" height="9" rx="4.5" fill="#9fb6e9"/>
+  <rect x="80" y="122" width="74" height="9" rx="4.5" fill="#9fb6e9"/>
+  <circle cx="158" cy="168" r="34" fill="#ffd54f"/>
+  <text x="158" y="182" font-family="Malgun Gothic, Apple SD Gothic Neo, sans-serif" font-size="40" font-weight="700" text-anchor="middle" fill="#1e3a8a">가</text>
+</svg>

@@ -2,7 +2,7 @@
 // 번역본이 열려 있으면 원문·번역 양쪽 보기 모두에서 쓸 수 있고, 한쪽에 만들면 다른 쪽 같은 문장에도 함께 만든다(연결 묶음).
 import type { SentenceLink } from '../../shared/translation';
 import type { Annotation, AnnotationPatch, AnnotationSide, NewAnnotation, NormRect } from '../../shared/types';
-import { el, escapeHtml, openNoteEditor, showSidebarTab } from '../ui';
+import { colorLabel, el, escapeHtml, openNoteEditor, showSidebarTab } from '../ui';
 import type { RendererContext, RendererModule } from './types';
 import type { PageView, PdfViewer } from './viewer';
 
@@ -188,13 +188,23 @@ export const annotationsModule: RendererModule = {
     bus.on('annotations:created', ({ annotations, label }) => pushUndo(createdStep(label, annotations)));
 
     // ---- 선택 도구막대 ----
-    toolbar.innerHTML =
-      COLORS.map(
-        (c) => `<button class="swatch" data-color="${c.value}" title="${c.label} 하이라이트" style="background:${c.value}"></button>`,
-      ).join('') +
-      `<button class="note-btn" data-action="note" title="하이라이트하고 메모 남기기">메모</button>` +
-      `<button class="note-btn" data-action="note-only" title="색을 칠하지 않고 메모만 (밑줄로 표시)">메모만</button>` +
-      `<button class="ask-btn" data-action="ask" title="선택한 부분을 인용해 Claude에게 질문">Claude에게 묻기</button>`;
+    // 색마다 뜻(핵심·방법·인용할 것·의문 등)을 함께 보여 준다. 뜻은 설정에서 바꿀 수 있다.
+    const buildToolbar = () => {
+      toolbar.innerHTML =
+        COLORS.map(
+          (c) =>
+            `<button class="swatch-lbl" data-color="${c.value}" title="${escapeHtml(colorLabel(c.value, c.label))}(으)로 칠하기"><i style="background:${c.value}"></i>${escapeHtml(colorLabel(c.value, c.label))}</button>`,
+        ).join('') +
+        `<span class="tb-sep"></span>` +
+        `<button class="note-btn" data-action="note" title="노란색으로 칠하고 메모 남기기">칠하고 메모</button>` +
+        `<button class="note-btn" data-action="note-only" title="칠하지 않고 메모만 (점선 밑줄로 표시)">메모만</button>` +
+        `<button class="ask-btn" data-action="ask" title="선택한 부분을 인용해 Claude에게 질문">Claude에게 묻기</button>`;
+    };
+    buildToolbar();
+    window.addEventListener('app:color-labels', () => {
+      buildToolbar();
+      if (ctx.currentDoc()) renderList();
+    });
     toolbar.addEventListener('mousedown', (e) => e.preventDefault()); // 선택 유지
 
     let pending: PageSelection[] = [];
@@ -393,9 +403,9 @@ export const annotationsModule: RendererModule = {
           const tag = pair ? '<span class="side-tag" title="원문·번역 양쪽에 함께 표시됨">원문↔번역</span>' : sideOf(a) === 'ko' ? '<span class="side-tag">번역본</span>' : '';
           return `
         <article class="card" data-id="${a.id}" style="--c:${a.color === NO_FILL ? '#b0b6c0' : a.color}">
-          <header><span class="page-tag">p.${a.page}</span>${a.kind === 'note' ? '<span class="kind-tag">메모</span>' : ''}${tag}
+          <header><span class="page-tag">p.${a.page}</span>${a.color !== NO_FILL && colorLabel(a.color) ? `<span class="color-tag" style="--c:${a.color}">${escapeHtml(colorLabel(a.color))}</span>` : ''}${a.kind === 'note' ? '<span class="kind-tag">메모</span>' : ''}${tag}
             <span class="spacer"></span>
-            ${COLORS.map((c) => `<button class="mini-swatch" data-act="color" data-color="${c.value}" style="background:${c.value}" title="${c.label}"></button>`).join('')}
+            ${COLORS.map((c) => `<button class="mini-swatch" data-act="color" data-color="${c.value}" style="background:${c.value}" title="${escapeHtml(colorLabel(c.value, c.label))}(으)로 바꾸기"></button>`).join('')}
             <button class="icon" data-act="edit" title="메모 편집">✎</button>
             <button class="icon" data-act="delete" title="삭제">🗑</button>
           </header>

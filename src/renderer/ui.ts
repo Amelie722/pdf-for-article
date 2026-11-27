@@ -169,3 +169,34 @@ export function appAlert(message: string, title = '알림'): Promise<void> {
 export function appConfirm(message: string, opts: { title?: string; ok?: string; danger?: boolean } = {}): Promise<boolean> {
   return appDialog({ title: opts.title ?? '확인', message, ok: opts.ok ?? '확인', cancel: '취소', danger: opts.danger });
 }
+
+// ---- 하이라이트 색의 뜻 (설정에서 바꿀 수 있음) ----
+const colorNames: Record<string, string> = {};
+export function setColorLabels(m: Record<string, string>): void {
+  Object.assign(colorNames, m);
+  window.dispatchEvent(new Event('app:color-labels'));
+}
+/** 색의 뜻 (예: '#ffd54f' → '핵심'). 모르는 색이면 fallback */
+export function colorLabel(value: string, fallback = ''): string {
+  return colorNames[value] || fallback;
+}
+
+/**
+ * 옆으로 붙는 창(시트): 화면 오른쪽에 붙어 논문을 가리지 않고, 뒤의 논문도 계속 스크롤·선택할 수 있다.
+ * (서지·번역처럼 읽으면서 보는 창. 꼭 답해야 하는 확인 창은 appConfirm처럼 가운데에 띄운다)
+ */
+export function showSheet(dlg: HTMLDialogElement): void {
+  dlg.classList.add('sheet');
+  if (dlg.open) return;
+  dlg.show();
+  if (!dlg.dataset.sheetKeys) {
+    dlg.dataset.sheetKeys = '1';
+    dlg.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        dlg.close();
+      }
+    });
+  }
+  (dlg.querySelector<HTMLElement>('input:not([type=hidden]), textarea, button.primary') ?? dlg).focus?.();
+}

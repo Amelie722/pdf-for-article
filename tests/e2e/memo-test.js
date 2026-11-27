@@ -16,7 +16,11 @@ const check = (n, ok, d = '') => (results.push(ok), console.log(ok ? 'PASS' : 'F
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(1600, 1000));
   await app.evaluate(({ BrowserWindow }, p) => BrowserWindow.getAllWindows()[0].webContents.send('documents:open-path-event', p), pdfPath);
   const until = async (fn, ms = 30000, arg) => { const end = Date.now() + ms; while (Date.now() < end) { if (await win.evaluate(fn, arg)) return; await win.waitForTimeout(250); } throw new Error('timeout ' + fn.toString().slice(0, 80)); };
-  await until(() => document.body.dataset.split === 'both' && !!document.querySelector('#viewer-ko .page[data-page="1"] .textLayer span'));
+  // 앞 시험에서 읽던 쪽으로 이어 열리므로(이어 읽기), 번역본이 열리면 첫 쪽으로 돌아가서 확인한다
+  await until(() => document.body.dataset.split === 'both' && document.querySelectorAll('#viewer-ko .page').length > 0);
+  await win.waitForTimeout(800);
+  await win.evaluate(() => { document.getElementById('viewer').scrollTop = 0; document.getElementById('viewer-ko').scrollTop = 0; });
+  await until(() => !!document.querySelector('#viewer-ko .page[data-page="1"] .textLayer span'));
   await win.waitForTimeout(1500);
   if (await win.isVisible('#paper-dialog[open]')) await win.click('#paper-dialog button[value=later]');
   const anns = () => win.evaluate(async () => window.api.listAnnotations((await window.api.listLibrary())[0].doc.id));

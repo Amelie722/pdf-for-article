@@ -149,6 +149,8 @@ async function start(): Promise<void> {
     width: 1400,
     height: 900,
     title: testDataDir ? '논문 리더 (자동 시험)' : '논문 리더',
+    // 개발 모드 창 아이콘 (설치본은 실행 파일에 들어간 아이콘을 쓴다)
+    ...(existsSync(join(__dirname, '../../build/icon.png')) ? { icon: join(__dirname, '../../build/icon.png') } : {}),
     // 자동 시험 창은 쓰고 있는 창을 가리거나 입력을 빼앗지 않게 포커스 없이 띄운다
     show: !testDataDir,
     skipTaskbar: !!testDataDir,

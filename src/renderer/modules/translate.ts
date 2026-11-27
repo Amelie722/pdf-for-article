@@ -2,7 +2,7 @@
 import { fmtTokens, fmtUsd } from '../../shared/pricing';
 import type { GlossaryEntry, TranslationInfo } from '../../shared/translation';
 import { extractForTranslation } from '../translate-extract';
-import { appConfirm, escapeHtml } from '../ui';
+import { appConfirm, escapeHtml, showSheet } from '../ui';
 import type { RendererContext, RendererModule } from './types';
 
 type Split = 'orig' | 'both' | 'ko';
@@ -202,24 +202,26 @@ export const translateModule: RendererModule = {
       const pct = i ? Math.round(fraction(i) * 100) : 0;
       btn.style.setProperty('--pct', `${i?.status === 'translating' ? pct : 0}%`);
       btn.classList.toggle('indeterminate', !!extracting || i?.status === 'glossary' || i?.status === 'rendering');
+      // 보기 전환(원문·나란히·한국어)과 헷갈리지 않게, 이 버튼은 "번역본"을 만드는 일만 가리킨다
       btn.querySelector('.lbl')!.textContent = extracting
-        ? '번역 준비 중…'
+        ? '분석 중…'
         : !i || i.status === 'none'
-          ? '번역'
+          ? '번역본 만들기'
           : i.status === 'translating'
-            ? `번역 ${pct}%`
+            ? `번역 중 ${pct}%`
             : i.status === 'glossary'
               ? '용어집 만드는 중…'
               : i.status === 'rendering'
                 ? '번역본 만드는 중…'
                 : i.status === 'review'
-                  ? '번역 (용어집 확인)'
+                  ? '용어집 확인'
                   : i.status === 'done'
-                    ? '번역 ✓'
+                    ? '번역본 ✓'
                     : i.status === 'canceled'
-                      ? `번역 (멈춤 ${pct}%)`
-                      : '번역 (오류)';
-      btn.title = busy ? '눌러서 진행 상황 보기' : '논문 전체 번역 (Ctrl+T)';
+                      ? `이어서 번역 (${pct}%)`
+                      : '번역 오류';
+      btn.classList.toggle('attention', i?.status === 'review' || i?.status === 'error');
+      btn.title = busy ? '눌러서 진행 상황 보기' : i?.status === 'done' ? '번역본 정보·다시 번역 (Ctrl+T)' : '한국어 번역본 만들기 (Ctrl+T)';
     };
 
     /** 단계 목록 + 막대 + 숫자 */
@@ -267,31 +269,41 @@ export const translateModule: RendererModule = {
     const button = (label: string, act: string, primary = false) =>
       `<button type="button" data-act="${act}"${primary ? ' class="primary"' : ''}>${label}</button>`;
 
-    const glossaryText = (g: GlossaryEntry[]) => g.map((e) => `${e.term} => ${e.ko}`).join('\n');
-    const parseGlossary = (s: string): GlossaryEntry[] =>
-      s
-        .split('\n')
-        .map((l) => l.split('=>'))
-        .filter((p) => p.length >= 2 && p[0].trim())
-        .map((p) => ({ term: p[0].trim(), ko: p.slice(1).join('=>').trim() || p[0].trim() }));
+    /** 용어집 표: 원문 | 번역 | 지우기. (예전엔 "원문 => 번역" 글을 직접 고쳐야 했다) */
+    const glossaryRow = (e: GlossaryEntry) =>
+      `<div class="gl-row"><input class="gl-term" value="${escapeHtml(e.term)}" placeholder="원문 용어" aria-label="원문 용어"><span class="gl-arrow">→</span>` +
+      `<input class="gl-ko" value="${escapeHtml(e.ko)}" placeholder="번역 (원문 그대로 두려면 원문)" aria-label="번역"><button type="button" class="icon gl-del" title="이 용어 빼기" aria-label="빼기">✕</button></div>`;
+    const glossaryTable = (g: GlossaryEntry[]) =>
+      `<div class="gl-table" name="glossary"><div class="gl-head"><span>원문</span><span></span><span>번역할 때 쓸 말</span><span></span></div>${g.map(glossaryRow).join('')}</div>
+       <button type="button" class="link-btn" data-gl="add">＋ 용어 추가</button>`;
+    const readGlossary = (): GlossaryEntry[] =>
+      [...body.querySelectorAll<HTMLElement>('.gl-row')]
+        .map((r) => ({ term: r.querySelector<HTMLInputElement>('.gl-term')!.value.trim(), ko: r.querySelector<HTMLInputElement>('.gl-ko')!.value.trim() }))
+        .filter((e) => e.term)
+        .map((e) => ({ term: e.term, ko: e.ko || e.term }));
+    /** 남은 번역 예상: "9쪽 · 약 4분 · API 기준 약 $0.74" */
+    const estimateText = (i: TranslationInfo) => {
+      const e = i.estimate;
+      if (!e || !e.pages) return '';
+      const money = provider === 'cli' ? `구독 한도에서 차감 (API였다면 약 $${e.usd.toFixed(2)})` : `약 $${e.usd.toFixed(2)}`;
+      return `<div class="tr-estimate"><b>${i.donePages ? '남은 ' : ''}${e.pages}쪽 · 약 ${e.minutes}분</b><span>${money}</span></div>`;
+    };
 
     const renderDialog = () => {
       const i = info;
       const doc = ctx.currentDoc();
       if (!i || !doc) return;
-      const cost = provider === 'cli'
-        ? '구독(Claude Code)으로 번역하며, 사용량은 구독 한도에서 차감됩니다. 긴 논문은 한도를 꽤 씁니다.'
-        : 'API 키로 번역하며, 쓴 만큼 요금이 나갑니다.';
+      const cost = provider === 'cli' ? '내 Claude 구독으로 번역해요 (구독 한도에서 차감).' : 'API 키로 번역해요 (쓴 만큼 결제).';
       const progress = progressHtml(i);
       let html = '';
       let acts = '';
       switch (i.status) {
         case 'none':
-          html = `<p>원본 레이아웃을 그대로 둔 한국어 번역본 PDF를 만듭니다. 원본과 같은 폴더에 <b>${escapeHtml(doc.fileName.replace(/\.pdf$/i, ''))}(KO).pdf</b>로 저장되고, 원문 옆에 나란히 보입니다.</p>
-            <p class="hint">${cost} 먼저 용어집을 만들어 보여 드리고, 확인하신 뒤에 번역을 시작합니다.</p>
+          html = `<p>레이아웃을 그대로 둔 <b>한국어 번역본</b>을 만들어 원문 옆에 나란히 보여 드려요.</p>
+            <ol class="tr-howto"><li>분야에 맞는 <b>용어집</b>을 먼저 만들어 보여 드려요</li><li>확인하시면 보고 있는 쪽부터 번역해요 (예상 시간·사용량도 그때 알려 드려요)</li></ol>
             <label class="check"><input type="checkbox" name="excludeRefs" checked> 참고문헌 목록은 번역하지 않기</label>
-            <p class="hint">그림 안의 글자 중 이미지로 된 것은 이번 버전에서 번역하지 않습니다.</p>`;
-          acts = button('닫기', 'close') + button('번역 시작 (용어집 만들기)', 'prepare', true);
+            <p class="hint">${cost} 저장 위치: 원본 옆 ${escapeHtml(doc.fileName.replace(/\.pdf$/i, ''))}(KO).pdf · 그림 속 이미지 글자는 아직 번역하지 않아요.</p>`;
+          acts = button('닫기', 'close') + button('용어집 만들기', 'prepare', true);
           break;
         case 'glossary':
           html = `<p>용어집을 만드는 중입니다. 다 되면 확인할 수 있게 보여 드립니다.</p>${progress}`;
@@ -300,15 +312,15 @@ export const translateModule: RendererModule = {
         case 'review':
           html = `<div class="tr-field"><label>분야</label><input name="field" value="${escapeHtml(i.field)}" placeholder="예: 교육공학, 컴퓨터교육, HCI">
               <button type="button" data-act="regen" title="이 분야의 통용 번역어로 용어집을 다시 만듭니다">이 분야로 다시 만들기</button></div>
-            <p class="hint">용어는 이 분야 한국 학계에서 통용되는 번역어로 골랐습니다.${i.fieldTermCount ? ` 이 분야에서 직접 고친 용어 ${i.fieldTermCount}개를 반영했습니다.` : ''} 여기서 고친 용어는 같은 분야의 다음 논문에도 그대로 씁니다.</p>
-            <p><b>용어집 확인</b> — 번역에서 이 표기를 따릅니다. 한 줄에 하나씩 <code>원문 => 번역</code> 형식으로 고치거나 지우거나 추가할 수 있습니다. 원문을 그대로 두려면 오른쪽에도 원문을 적으세요.</p>
-            <textarea name="glossary" rows="14">${escapeHtml(glossaryText(i.glossary))}</textarea>
-            ${i.donePages ? `<p class="hint">이미 ${i.donePages}쪽을 번역했습니다. 이어서 나머지 쪽을 번역합니다.</p>` : ''}
+            <p class="hint">이 분야에서 통용되는 번역어로 골랐어요.${i.fieldTermCount ? ` 직접 고친 용어 ${i.fieldTermCount}개를 반영했어요.` : ''} 여기서 고친 말은 같은 분야의 다음 논문에도 써요.</p>
+            ${glossaryTable(i.glossary)}
+            ${estimateText(i)}
+            ${i.donePages ? `<p class="hint">이미 ${i.donePages}쪽을 번역했어요. 나머지 쪽만 이어서 번역해요.</p>` : ''}
             <p class="hint">${cost}</p>`;
           acts = button('번역 기록 지우기', 'delete') + '<span class="spacer"></span>' + button('닫기', 'close') + button(i.donePages ? '이어서 번역' : '이대로 번역 시작', 'start', true);
           break;
         case 'translating':
-          html = `<p>번역 중입니다. 이 창을 닫아도 계속 진행되고, 위쪽 [번역] 버튼에 진행 상황이 보입니다.</p>${progress}`;
+          html = `<p>번역 중이에요. 창을 닫아도 계속되고, 위쪽 버튼에 진행이 보여요. 끝난 쪽은 바로 나란히 보여요.</p>${progress}`;
           acts = button('번역 멈추기', 'cancel') + button('닫기', 'close', true);
           break;
         case 'rendering':
@@ -316,7 +328,7 @@ export const translateModule: RendererModule = {
           acts = button('닫기', 'close', true);
           break;
         case 'canceled':
-          html = `<p>번역을 멈췄습니다. 번역한 쪽은 저장돼 있어 이어서 번역할 수 있습니다.</p>${progress}`;
+          html = `<p>번역을 멈췄어요. 번역한 쪽은 저장돼 있어 이어서 할 수 있어요.</p>${estimateText(i)}${progress}`;
           acts = button('번역 기록 지우기', 'delete') + '<span class="spacer"></span>' + button('닫기', 'close') + button('이어서 번역', 'resume', true);
           break;
         case 'error':
@@ -325,7 +337,7 @@ export const translateModule: RendererModule = {
           break;
         case 'done':
           html = `<p>번역본을 만들었습니다.</p><p class="hint">${escapeHtml(i.outPath)}</p><p class="hint">${escapeHtml(usageText(i))}</p>
-            <p>위쪽 [원문 | 나란히 | 번역] 버튼으로 보기를 바꿀 수 있습니다. 한쪽에 하이라이트·메모하면 다른 쪽 같은 문장에도 함께 표시됩니다.</p>`;
+            <p>위쪽 [원문 | 나란히 | 한국어]로 보기를 바꿀 수 있어요. 한쪽에 칠하거나 메모하면 다른 쪽 같은 문장에도 함께 표시돼요.</p>`;
           if (i.extractOutdated)
             html += `<div class="tr-upgrade"><p><b>표 안의 글도 번역할 수 있습니다.</b> 이 번역본은 예전 방식으로 만들어 표의 칸을 문단처럼 묶어 번역했습니다.
               새 방식은 표를 칸 단위로 나눠 번역합니다.</p>
@@ -350,8 +362,18 @@ export const translateModule: RendererModule = {
       if (!ctx.currentDoc()) return;
       await refresh();
       renderDialog();
-      if (!dlg.open) dlg.showModal();
+      if (!dlg.open) showSheet(dlg);
     };
+
+    body.addEventListener('click', (e) => {
+      const t = e.target as HTMLElement;
+      if (t.closest('.gl-del')) t.closest('.gl-row')?.remove();
+      if (t.closest('[data-gl=add]')) {
+        const table = body.querySelector('.gl-table');
+        table?.insertAdjacentHTML('beforeend', glossaryRow({ term: '', ko: '' }));
+        table?.querySelector<HTMLInputElement>('.gl-row:last-child .gl-term')?.focus();
+      }
+    });
 
     actions.addEventListener('click', async (e) => {
       const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
@@ -392,7 +414,7 @@ export const translateModule: RendererModule = {
         updateButton();
         renderDialog();
       } else if (act === 'start') {
-        const g = parseGlossary(body.querySelector<HTMLTextAreaElement>('[name=glossary]')!.value);
+        const g = readGlossary();
         const field = body.querySelector<HTMLInputElement>('[name=field]')?.value.trim() ?? '';
         await api.focusTranslation(doc.id, viewer.currentPage());
         await api.startTranslation(doc.id, g, field);

@@ -60,8 +60,8 @@ const check = (name, ok, detail = '') => {
   const gStage = await win.textContent('#translate-dialog .tr-body').catch(() => '');
   check('용어집 단계 표시 (단계·경과 시간)', /② 용어집 만들기/.test(gStage) && /경과 \d+:\d\d/.test(gStage) && (await win.locator('#translate-dialog .tr-progress.indeterminate').count()) === 1, gStage.replace(/\s+/g, ' ').slice(0, 140));
   await until(() => !!document.querySelector('#translate-dialog [name=glossary]') || /못했습니다/.test(document.querySelector('#translate-dialog .tr-body').textContent), 300000);
-  const gl = await win.inputValue('#translate-dialog [name=glossary]').catch(() => '');
-  check('용어집 생성', gl.split('\n').filter((l) => l.includes('=>')).length >= 5, `${gl.split('\n').length}줄, ${Math.round((Date.now() - t0) / 1000)}초\n${gl.split('\n').slice(0, 8).join('\n')}`);
+  const gl = await win.evaluate(() => [...document.querySelectorAll('#translate-dialog .gl-row')].map((r) => `${r.querySelector('.gl-term').value} => ${r.querySelector('.gl-ko').value}`).join('\n'));
+  check('용어집 생성 (표로 보여 줌)', gl.split('\n').filter((l) => l.includes('=>')).length >= 5, `${gl.split('\n').length}줄, ${Math.round((Date.now() - t0) / 1000)}초\n${gl.split('\n').slice(0, 8).join('\n')}`);
   const field = await win.inputValue('#translate-dialog [name=field]').catch(() => '');
   check('용어집: 논문 분야 판정·표시', field.trim().length >= 2, `분야: ${field}`);
   await shot('t1-glossary.png');
@@ -83,10 +83,10 @@ const check = (name, ok, detail = '') => {
       pages: document.querySelectorAll('#viewer-ko .page').length,
       btn: document.getElementById('btn-translate').textContent,
     }));
-    if (st.pages < 3 && !/번역 ✓/.test(st.btn)) { await win.waitForTimeout(100); continue; } // 다시 불러오는 순간은 건너뜀
+    if (st.pages < 3 && !/번역본 ✓/.test(st.btn)) { await win.waitForTimeout(100); continue; } // 다시 불러오는 순간은 건너뜀
     samples.push(st);
     for (const pg of [1, 2, 3]) if (!st.pending.includes(pg) && !order.includes(pg) && st.pending.length < pendingAtStart) order.push(pg);
-    if (/번역 ✓/.test(st.btn)) break;
+    if (/번역본 ✓/.test(st.btn)) break;
     await win.waitForTimeout(300);
   }
   check('번역이 끝난 쪽은 바로 번역본으로 (쪽마다)', new Set(samples.map((x) => x.pending.length)).size >= 3, `대기 쪽 수 변화: ${[...new Set(samples.map((x) => x.pending.length))].join(' → ')}`);
@@ -163,7 +163,7 @@ const check = (name, ok, detail = '') => {
   await win.waitForTimeout(600);
   const picked = await selectIn('viewer', 1, 12, 14);
   await win.waitForSelector('#selection-toolbar:not([hidden])');
-  await win.click('#selection-toolbar .swatch[data-color="#81c784"]');
+  await win.click('#selection-toolbar .swatch-lbl[data-color="#81c784"]');
   await win.waitForTimeout(700);
   const anns = await win.evaluate(async () => {
     const doc = (await window.api.listLibrary())[0].doc;

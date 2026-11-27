@@ -1,6 +1,6 @@
 // 설정 창: Claude API 키, 모델, 논문 폴더.
 import { fmtTokens, fmtUsd } from '../../shared/pricing';
-import { AppSettings, CLAUDE_MODELS, CliLoginState, UsageTotal } from '../../shared/types';
+import { AppSettings, CLAUDE_MODELS, CliLoginState, HIGHLIGHT_COLORS, UsageTotal } from '../../shared/types';
 import { appAlert, appConfirm, escapeHtml, toast } from '../ui';
 import type { RendererContext, RendererModule } from './types';
 
@@ -12,7 +12,13 @@ export const settingsModule: RendererModule = {
     const keyInput = dlg.querySelector<HTMLInputElement>('[name=key]')!;
     const modelSel = dlg.querySelector<HTMLSelectElement>('[name=model]')!;
     const statusEl = dlg.querySelector<HTMLElement>('.key-status')!;
-    const folderEl = dlg.querySelector<HTMLElement>('.folder-path')!;
+    const folderEl = dlg.querySelector<HTMLElement>('.paper-folder-path')!;
+    const watchPathEl = dlg.querySelector<HTMLElement>('.watch-path')!;
+    const watchBox = dlg.querySelector<HTMLInputElement>('[name=watchEnabled]')!;
+    const summaryEl = dlg.querySelector<HTMLElement>('.claude-summary')!;
+    const labelsEl = dlg.querySelector<HTMLElement>('.color-labels')!;
+    let lastLogin: CliLoginState | 'checking' | 'waiting' = 'checking';
+    let current: AppSettings | null = null;
     modelSel.innerHTML = CLAUDE_MODELS.map((m) => `<option value="${m.id}">${escapeHtml(m.label)}</option>`).join('');
 
     const cliEl = dlg.querySelector<HTMLElement>('.cli-status')!;
@@ -31,6 +37,8 @@ export const settingsModule: RendererModule = {
         unknown: '로그인 상태를 확인하지 못했습니다. 버튼을 눌러 로그인해 보세요.',
       }[state];
       loginEl.textContent = text;
+      lastLogin = state;
+      if (current) showSummary(current);
       loginEl.className = `cli-login ${state}`;
       loginBtn.disabled = state === 'checking' || state === 'waiting';
       loginBtn.textContent = state === 'in' ? '다시 로그인' : 'Claude 로그인';
@@ -125,7 +133,34 @@ export const settingsModule: RendererModule = {
       ctx.bus.emit('library:changed', undefined);
     });
 
+    /** 맨 위 한 줄: 지금 Claude를 쓸 수 있는지 (자세한 것은 '고급'에) */
+    const showSummary = (s: AppSettings) => {
+      const ok = s.claudeProvider === 'api' ? s.hasApiKey : !!s.cliPath && lastLogin === 'in';
+      summaryEl.textContent = ok
+        ? `✓ ${s.claudeProvider === 'api' ? 'API 키로' : '내 Claude 구독으로'} 연결돼 있어요. 번역과 질문을 쓸 수 있어요.`
+        : s.claudeProvider === 'api'
+          ? '✕ API 키가 없어요. 아래 고급에서 키를 넣어 주세요.'
+          : !s.cliPath
+            ? '✕ 이 PC에서 Claude Code를 찾지 못했어요. claude.com/code 에서 설치해 주세요.'
+            : lastLogin === 'checking'
+              ? '연결 상태를 확인하는 중…'
+              : '✕ 로그인이 필요해요. 오른쪽 아래 버튼을 눌러 주세요.';
+      summaryEl.className = `claude-summary ${ok ? 'ok' : lastLogin === 'checking' ? '' : 'bad'}`;
+    };
+
     const show = (s: AppSettings) => {
+      current = s;
+      showSummary(s);
+      watchBox.checked = s.watchEnabled;
+      watchPathEl.textContent = s.watchFolder;
+      dlg.querySelectorAll<HTMLElement>('.seg').forEach((seg) => {
+        const v = (s as unknown as Record<string, string>)[seg.dataset.pref!];
+        seg.querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.classList.toggle('active', b.dataset.v === v));
+      });
+      if (!labelsEl.contains(document.activeElement))
+        labelsEl.innerHTML = HIGHLIGHT_COLORS.map(
+          (c) => `<label class="color-label-row"><i style="background:${c.color}"></i><input data-color="${c.color}" value="${escapeHtml(s.colorLabels[c.color] ?? c.label)}" maxlength="12" placeholder="${escapeHtml(c.label)}"></label>`,
+        ).join('');
       if (document.activeElement !== fieldInput) fieldInput.value = s.myField;
       radios.forEach((r) => (r.checked = r.value === s.claudeProvider));
       apiBox.style.opacity = s.claudeProvider === 'api' ? '1' : '.5';
@@ -177,6 +212,21 @@ export const settingsModule: RendererModule = {
     });
     dlg.querySelector('[data-act=folder]')!.addEventListener('click', () => run(() => api.choosePaperFolder()));
     modelSel.addEventListener('change', () => run(() => api.setClaudeModel(modelSel.value)));
+    // ---- 논문 모으기·화면·색의 뜻 ----
+    watchBox.addEventListener('change', () => run(() => api.setPreference('watchEnabled', watchBox.checked ? '1' : '0')));
+    dlg.querySelector('[data-act=watch-folder]')!.addEventListener('click', () => run(() => api.chooseWatchFolder()));
+    dlg.querySelectorAll<HTMLElement>('.seg').forEach((seg) =>
+      seg.addEventListener('click', (e) => {
+        const v = (e.target as HTMLElement).closest<HTMLElement>('[data-v]')?.dataset.v;
+        if (v) void run(() => api.setPreference(seg.dataset.pref as 'theme' | 'textSize', v));
+      }),
+    );
+    labelsEl.addEventListener('change', () => {
+      const m: Record<string, string> = {};
+      labelsEl.querySelectorAll<HTMLInputElement>('input[data-color]').forEach((i) => (m[i.dataset.color!] = i.value.trim() || i.placeholder));
+      void run(() => api.setPreference('colorLabels', JSON.stringify(m)));
+    });
+
     keyInput.addEventListener('keydown', (e) => {
       if (e.key === 'Enter') {
         e.preventDefault();

@@ -2,7 +2,7 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { extractAbstract, formatAuthor, normalizePdfName, parseAuthor, shortAuthors, suggestFileName } from '../../shared/paper';
 import { INDEX_LABELS, type Author, type Collection, type CollectionSuggestion, type DocumentRecord, type IndexLabel, type PaperMeta, type PaperProbe, type PromptState } from '../../shared/types';
-import { appAlert, escapeHtml } from '../ui';
+import { appAlert, escapeHtml, showSheet } from '../ui';
 import { largestText, rangeText } from '../pdftext';
 import type { RendererContext, RendererModule } from './types';
 
@@ -91,8 +91,8 @@ export const paperModule: RendererModule = {
         : on.size
           ? `등재 목록${listCount ? '' : '(DOAJ)'}에서 자동으로 확인했습니다.${m?.issn.length ? ` ISSN ${escapeHtml(m.issn.join(', '))}` : ''}`
           : listCount
-            ? '<b class="idx-need">확인 필요</b> — 가져온 등재 목록에서 찾지 못했습니다. 알고 계시면 직접 체크하세요.'
-            : '<b class="idx-need">확인 필요</b> — 설정 › 학술지 등재 목록에서 Scopus·WoS·KCI 목록 파일을 가져오면 자동으로 확인합니다. 직접 체크해도 됩니다.';
+            ? '가져온 등재 목록에는 없어요. 알고 계시면 직접 체크하세요.'
+            : '등재 목록을 가져오면 자동으로 표시돼요 (설정 › 학술지 등재 표시). 직접 체크해도 돼요.';
     };
     idxNote.addEventListener('click', async (e) => {
       if (!(e.target as HTMLElement).closest('[data-act=idx-auto]')) return;
@@ -234,7 +234,7 @@ export const paperModule: RendererModule = {
         : settings.paperFolder
           ? `옮길 곳: ${settings.paperFolder}`
           : '처음 한 번은 논문을 모아 둘 폴더를 고르는 창이 뜹니다.';
-      dlg.showModal();
+      showSheet(dlg);
     };
 
     form.addEventListener('input', (e) => {

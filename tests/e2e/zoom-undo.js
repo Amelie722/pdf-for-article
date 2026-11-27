@@ -85,7 +85,7 @@ const check = (name, ok, detail = '') => {
     document.getElementById('viewer').dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
   });
   await win.waitForSelector('#selection-toolbar:not([hidden])');
-  await win.click('#selection-toolbar .swatch[data-color="#81c784"]');
+  await win.click('#selection-toolbar .swatch-lbl[data-color="#81c784"]');
   await win.waitForTimeout(500);
   const c1 = await count();
   await win.locator('body').click({ position: { x: 5, y: 5 } }).catch(() => {});

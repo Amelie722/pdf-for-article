@@ -4,7 +4,8 @@ import { Bus } from './bus';
 import { modules } from './modules';
 import type { RendererContext } from './modules/types';
 import { PdfViewer } from './modules/viewer';
-import { appAlert, toast } from './ui';
+import { appAlert, setColorLabels, toast } from './ui';
+import type { AppSettings } from '../shared/types';
 
 declare global {
   interface Window {
@@ -282,6 +283,23 @@ document.addEventListener('drop', (e) => {
 
 // 다른 곳에서 PDF를 열었을 때 (이미 실행 중인 상태)
 api.onOpenPath((p) => void openPath(p).catch(showError));
+// ---- 화면 설정: 밝기(어두운 화면)·글자 크기·하이라이트 색의 뜻 ----
+const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+let themePref: AppSettings['theme'] = 'system';
+const applyTheme = () => {
+  const dark = themePref === 'dark' || (themePref === 'system' && darkQuery.matches);
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+};
+darkQuery.addEventListener('change', applyTheme);
+const applyPrefs = (s: AppSettings) => {
+  themePref = s.theme;
+  applyTheme();
+  document.documentElement.dataset.textSize = s.textSize;
+  setColorLabels(s.colorLabels);
+};
+window.addEventListener('app:settings-changed', (e) => applyPrefs((e as CustomEvent<AppSettings>).detail));
+void api.getSettings().then(applyPrefs);
+
 // 다운로드 폴더에 새 PDF가 들어오면 라이브러리에 넣고 알려 준다
 api.onDownloadArrived((e) => {
   bus.emit('library:changed', undefined);

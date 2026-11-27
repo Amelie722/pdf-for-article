@@ -154,7 +154,10 @@ export const translateModule: MainModule = {
 
     const row = (docId: string) => db.get<Row>('SELECT * FROM translations WHERE doc_id = ?', [docId]);
     const setRow = (docId: string, patch: Partial<Omit<Row, 'doc_id'>>) => {
-      if (patch.pages !== undefined) totalCache.delete(docId);
+      if (patch.pages !== undefined) {
+        totalCache.delete(docId);
+        sizeCache.delete(docId);
+      }
       const cur = row(docId);
       const next = { status: 'none', options: '{}', pages: '[]', glossary: '[]', out_path: '', links: '[]', error: '', ...cur, ...patch };
       db.run(
@@ -167,6 +170,39 @@ export const translateModule: MainModule = {
 
     /** 번역할 쪽 수 (쪽 정보는 커서 진행 알림마다 다시 읽지 않도록 기억) */
     const totalCache = new Map<string, number>();
+    /** 쪽마다 번역할 문장 수·글자 수 (예상 시간·비용 계산용) */
+    const sizeCache = new Map<string, Map<number, { sents: number; chars: number }>>();
+    const sizesOf = (docId: string) => {
+      if (!sizeCache.has(docId)) {
+        const raw = db.get<{ pages: string }>('SELECT pages FROM translations WHERE doc_id = ?', [docId])?.pages ?? '[]';
+        const m = new Map<number, { sents: number; chars: number }>();
+        for (const p of translatable(JSON.parse(raw) as TPage[])) {
+          const ss = p.blocks.filter((b) => !b.skip).flatMap((b) => b.sentences);
+          m.set(p.page, { sents: ss.length, chars: ss.reduce((n, s) => n + s.text.length, 0) });
+        }
+        sizeCache.set(docId, m);
+      }
+      return sizeCache.get(docId)!;
+    };
+    /**
+     * 남은 번역의 예상. 실제 번역 기록에서 맞춘 값:
+     * 원문 1만 자에 약 1분, Opus 기준 약 $0.02 (출력 토큰 ≈ 글자 수의 0.7배, 입력은 대부분 캐시).
+     */
+    const estimateOf = (docId: string) => {
+      const done = new Set(db.all<{ page: number }>('SELECT page FROM translation_pages WHERE doc_id = ?', [docId]).map((r) => r.page));
+      let pages = 0;
+      let sentences = 0;
+      let chars = 0;
+      for (const [page, v] of sizesOf(docId)) {
+        if (done.has(page)) continue;
+        pages++;
+        sentences += v.sents;
+        chars += v.chars;
+      }
+      const model = readSettings(db).claudeModel;
+      const factor = /haiku/.test(model) ? 0.025 : /sonnet/.test(model) ? 0.5 : 1;
+      return { pages, sentences, chars, minutes: Math.max(1, Math.round(chars / 10000 + 0.5)), usd: Math.round(chars * 0.00002 * factor * 100) / 100 };
+    };
     const totalPagesOf = (docId: string): number => {
       if (!totalCache.has(docId)) {
         const raw = db.get<{ pages: string }>('SELECT pages FROM translations WHERE doc_id = ?', [docId])?.pages ?? '[]';
@@ -191,6 +227,7 @@ export const translateModule: MainModule = {
         field,
         fieldTermCount: field ? (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM field_glossary WHERE field = ?', [field])?.n ?? 0) : 0,
         totalPages: totalPagesOf(docId),
+        estimate: r.status === 'review' || r.status === 'canceled' || r.status === 'error' ? estimateOf(docId) : undefined,
         donePages: done,
         outPath: r.out_path,
         glossary: JSON.parse(r.glossary),

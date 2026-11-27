@@ -77,10 +77,11 @@ export const askModule: RendererModule = {
         return;
       }
       if (!messages.length && !running) {
-        logEl.innerHTML = `<div class="ask-empty">이 논문에 대해 무엇이든 물어보세요.<br>
-          예) 이 논문의 연구 질문과 핵심 결과를 정리해 줘 · 연구 방법의 한계는? · 3장의 통계 분석을 쉽게 설명해 줘<br><br>
-          본문에서 글자를 드래그한 뒤 <b>Claude에게 묻기</b>를 누르면 그 부분을 인용해 물을 수 있습니다.<br>
-          답변의 파란 동그라미 근거 번호를 누르면 본문에서 그 문장을 찾아 표시하고, 영어 원문이면 번역을 보여 줍니다.</div>`;
+        // 긴 설명 대신 눌러서 바로 보내는 예시 질문
+        const examples = ['연구 질문과 핵심 결과를 정리해 줘', '연구 방법의 한계는?', '내 연구에 인용할 만한 부분은?', '통계 분석 결과를 쉽게 설명해 줘'];
+        logEl.innerHTML = `<div class="ask-empty"><p class="ask-empty-title">이 논문에 대해 물어보세요</p>
+          <div class="ask-chips">${examples.map((q) => `<button type="button" class="ask-chip" data-ask="${escapeHtml(q)}">${escapeHtml(q)}</button>`).join('')}</div>
+          <p class="ask-empty-tip">본문을 드래그해 <b>Claude에게 묻기</b>를 누르면 그 부분을 두고 물을 수 있어요. 답의 <span class="cite-chip">1</span> 근거를 누르면 본문에서 찾아 줘요.</p></div>`;
         return;
       }
       for (const m of messages) logEl.appendChild(bubble(m));
@@ -250,6 +251,12 @@ export const askModule: RendererModule = {
       if (link) {
         e.preventDefault();
         viewer.scrollTo(Number(link.dataset.page));
+      }
+      const exampleQ = t.closest<HTMLElement>("[data-ask]");
+      if (exampleQ) {
+        input.value = exampleQ.dataset.ask!;
+        form.requestSubmit();
+        return;
       }
       if (t.closest('[data-act=settings]')) window.dispatchEvent(new CustomEvent('app:command', { detail: 'settings' }));
       const upd = t.closest<HTMLButtonElement>('[data-act=cli-update]');

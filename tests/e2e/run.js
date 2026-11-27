@@ -150,6 +150,7 @@ const check = (name, ok, detail = '') => {
   // ---- 3. 설정: 키 저장 (가짜 키) → 질문 → 인증 오류 안내 ----
   await win.click('[data-cmd=settings]');
   await win.waitForSelector('#settings-dialog[open]');
+  await win.click('#settings-dialog details.adv > summary'); // 고급 설정 펼치기
   check('설정: Claude Code 감지', /찾았습니다/.test(await win.textContent('#settings-dialog .cli-status')));
   await until(() => !/확인 중/.test(document.querySelector('#settings-dialog .cli-login').textContent), 30000);
   const loginText = await win.textContent('#settings-dialog .cli-login');
@@ -328,8 +329,13 @@ const check = (name, ok, detail = '') => {
   await win.check('#paper-dialog .idx-checks input[value="SSCI"]');
   await win.uncheck('#paper-dialog [name=doRename]');
   await win.click('#paper-dialog button[value=apply]');
-  await win.waitForTimeout(600);
-  const pm = await win.evaluate(async () => { const l = await window.api.listLibrary(); const it = l.find((i) => /Deep/.test(i.paper?.title ?? '')); return it.paper; });
+  // 적용은 비동기(저장·파일 정리)라 끝날 때까지 기다린다 (정해진 시간만 기다리면 느린 때 실패)
+  const pmOf = () => win.evaluate(async () => { const l = await window.api.listLibrary(); const it = l.find((i) => /Deep/.test(i.paper?.title ?? '')); return it.paper; });
+  let pm = await pmOf();
+  for (let k = 0; k < 25 && pm.indexMode !== 'manual'; k++) {
+    await win.waitForTimeout(200);
+    pm = await pmOf();
+  }
   check('등재 직접 지정 (수동)', pm.indexMode === 'manual' && pm.indexing.includes('SSCI'), `${pm.indexMode}: ${pm.indexing.join(',')}`);
 
   await app.close();

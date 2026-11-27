@@ -77,6 +77,8 @@ export interface TranslationInfo {
   error?: string;
   usage: UsageTotal;
   live?: LiveProgress;
+  /** 남은 번역의 예상 (실제 번역 기록으로 맞춘 대략값) */
+  estimate?: { pages: number; sentences: number; chars: number; minutes: number; usd: number };
   /** 예전 추출 방식으로 번역함 (표 칸 번역 등 개선 전) */
   extractOutdated?: boolean;
   /** 참고문헌 목록을 번역하지 않음 (처음 번역할 때 고른 값) */
