@@ -12,7 +12,14 @@ export interface DocumentRecord {
   lastOpenedAt: string;
   /** 중요 표시 (★) */
   starred: boolean;
+  /** 읽기 상태: '' 안 읽음, reading 읽는 중, done 다 읽음 */
+  readStatus: ReadStatus;
+  /** 마지막으로 본 쪽 (0이면 아직 안 봄) / 전체 쪽 수 */
+  lastPage: number;
+  pageCount: number;
 }
+
+export type ReadStatus = '' | 'reading' | 'done';
 
 /** 페이지 크기 대비 비율(0~1)로 저장한 사각형. 확대 배율과 무관하다. */
 export interface NormRect {
@@ -133,6 +140,8 @@ export interface LibraryItem {
   doc: DocumentRecord;
   paper: PaperMeta | null;
   collectionIds: string[];
+  /** 번역본이 있음 */
+  hasTranslation: boolean;
   /** 하이라이트·메모 개수 */
   annotationCount: number;
   noteCount: number;
@@ -157,6 +166,37 @@ export interface AppSettings {
   cliPath: string;
   /** 내 주 분야 (번역 용어집 기본값) */
   myField: string;
+  /** 다운로드 폴더를 지켜보다가 새 PDF를 라이브러리에 넣는다 */
+  watchEnabled: boolean;
+  watchFolder: string;
+  /** 화면 모양 */
+  theme: ThemePref;
+  textSize: TextSizePref;
+  /** 하이라이트 색의 뜻 (색 → 이름) */
+  colorLabels: Record<string, string>;
+  /** 첫 실행 안내를 닫았는지 */
+  onboardingDone: boolean;
+}
+
+export type ThemePref = 'system' | 'light' | 'dark';
+export type TextSizePref = 'small' | 'normal' | 'large';
+
+/** 바꿀 수 있는 화면·편의 설정 (값은 문자열로 저장) */
+export type PrefKey = 'watchEnabled' | 'theme' | 'textSize' | 'colorLabels' | 'onboardingDone';
+
+/** 하이라이트 색과 기본 뜻 */
+export const HIGHLIGHT_COLORS: Array<{ color: string; label: string }> = [
+  { color: '#ffd54f', label: '핵심' },
+  { color: '#81c784', label: '방법' },
+  { color: '#64b5f6', label: '인용할 것' },
+  { color: '#f48fb1', label: '의문' },
+];
+
+/** 지켜보는 폴더에 새 PDF가 들어옴 */
+export interface DownloadArrived {
+  docId: string;
+  path: string;
+  fileName: string;
 }
 
 // ---- Claude 질문 ----
@@ -242,6 +282,10 @@ export interface Api {
   openPath(path: string): Promise<OpenedFile>;
   getInitialPath(): Promise<string | null>;
   onOpenPath(cb: (path: string) => void): void;
+  onDownloadArrived(cb: (e: DownloadArrived) => void): void;
+  /** 읽던 자리 저장 (쪽, 전체 쪽 수). 안 읽은 문서는 읽는 중이 된다 */
+  setReadingPosition(docId: string, page: number, pageCount: number): Promise<void>;
+  setReadStatus(docIds: string[], status: ReadStatus): Promise<void>;
   getPathForFile(file: File): string;
   recentDocuments(limit: number): Promise<DocumentRecord[]>;
   listAnnotations(docId: string): Promise<Annotation[]>;
@@ -298,6 +342,8 @@ export interface Api {
   /** claude update 실행 */
   cliUpdate(): Promise<CliUpdateResult>;
   choosePaperFolder(): Promise<AppSettings>;
+  chooseWatchFolder(): Promise<AppSettings>;
+  setPreference(key: PrefKey, value: string): Promise<AppSettings>;
   /** 키는 main에서 암호화해 저장한다. 화면으로 다시 돌려주지 않는다. */
   setApiKey(key: string): Promise<AppSettings>;
   clearApiKey(): Promise<AppSettings>;
@@ -338,6 +384,8 @@ export const Channels = {
   openPath: 'documents:open-path',
   getInitialPath: 'documents:initial-path',
   openPathEvent: 'documents:open-path-event',
+  setReadingPosition: 'documents:set-reading-position',
+  setReadStatus: 'documents:set-read-status',
   recentDocuments: 'documents:recent',
   listAnnotations: 'annotations:list',
   listAllAnnotations: 'annotations:list-all',
@@ -372,6 +420,9 @@ export const Channels = {
   cliVersion: 'settings:cli-version',
   cliUpdate: 'settings:cli-update',
   choosePaperFolder: 'settings:choose-paper-folder',
+  chooseWatchFolder: 'settings:choose-watch-folder',
+  setPreference: 'settings:set-preference',
+  downloadArrivedEvent: 'watch:arrived-event',
   setApiKey: 'settings:set-api-key',
   clearApiKey: 'settings:clear-api-key',
   chatHistory: 'ask:history',

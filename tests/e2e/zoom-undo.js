@@ -20,7 +20,7 @@ const check = (name, ok, detail = '') => {
   const win = await app.firstWindow();
   win.on('pageerror', (e) => console.log('[pageerror]', e.message));
   win.on('dialog', (d) => d.accept());
-  await win.waitForSelector('#lib-table');
+  await win.waitForSelector('#lib-table', { state: 'attached' });
   await app.evaluate(({ BrowserWindow }, p) => BrowserWindow.getAllWindows()[0].webContents.send('documents:open-path-event', p), pdfPath);
   await win.waitForSelector('#viewer .page[data-page="1"] .textLayer span', { timeout: 20000 });
   await win.waitForTimeout(2500);

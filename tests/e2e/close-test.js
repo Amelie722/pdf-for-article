@@ -12,7 +12,7 @@ const check = (n, ok, d = '') => (results.push(ok), console.log(ok ? 'PASS' : 'F
   const win = await app.firstWindow();
   win.on('pageerror', (e) => console.log('[pageerror]', e.message));
   win.on('console', (m) => m.type() === 'error' && console.log('[renderer!]', m.text().slice(0, 200)));
-  await win.waitForSelector('#lib-table');
+  await win.waitForSelector('#lib-table', { state: 'attached' });
   const until = async (fn, ms = 60000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await win.evaluate(fn)) return true; await win.waitForTimeout(150); } return false; };
   const open = () => app.evaluate(({ BrowserWindow }, p) => BrowserWindow.getAllWindows()[0].webContents.send('documents:open-path-event', p), pdfPath);
   const closeDialog = async () => { if (await win.isVisible('#paper-dialog[open]')) await win.click('#paper-dialog button[value=later]'); };

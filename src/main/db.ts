@@ -139,6 +139,10 @@ const MIGRATIONS: string[] = [
    ALTER TABLE papers ADD COLUMN doaj INTEGER;`,
   // v7: 중요 표시
   `ALTER TABLE documents ADD COLUMN starred INTEGER NOT NULL DEFAULT 0;`,
+  // v8: 읽기 상태(안 읽음·읽는 중·다 읽음), 마지막으로 본 쪽, 전체 쪽 수
+  `ALTER TABLE documents ADD COLUMN read_status TEXT NOT NULL DEFAULT '';
+   ALTER TABLE documents ADD COLUMN last_page INTEGER NOT NULL DEFAULT 0;
+   ALTER TABLE documents ADD COLUMN page_count INTEGER NOT NULL DEFAULT 0;`,
 ];
 
 export class Db {

@@ -1,7 +1,7 @@
 // 설정 창: Claude API 키, 모델, 논문 폴더.
 import { fmtTokens, fmtUsd } from '../../shared/pricing';
 import { AppSettings, CLAUDE_MODELS, CliLoginState, UsageTotal } from '../../shared/types';
-import { escapeHtml } from '../ui';
+import { appAlert, appConfirm, escapeHtml, toast } from '../ui';
 import type { RendererContext, RendererModule } from './types';
 
 export const settingsModule: RendererModule = {
@@ -107,9 +107,9 @@ export const settingsModule: RendererModule = {
       btn.textContent = '가져오는 중…';
       try {
         const l = await api.importJournalList(label as never);
-        if (l) alert(`${l.labels} 목록에서 학술지 ${l.count.toLocaleString('ko-KR')}개를 가져왔습니다. 라이브러리의 등재 표시를 다시 확인했습니다.`);
+        if (l) toast({ title: `${l.labels} 목록을 가져왔어요`, text: `학술지 ${l.count.toLocaleString('ko-KR')}개 · 라이브러리의 등재 표시를 다시 확인했습니다.`, kind: 'ok' });
       } catch (err) {
-        alert(err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(err));
+        void appAlert(err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(err), '가져오지 못했습니다');
       } finally {
         btn.disabled = false;
         btn.textContent = '목록 파일 가져오기…';
@@ -119,7 +119,7 @@ export const settingsModule: RendererModule = {
     });
     listsEl.addEventListener('click', async (e) => {
       const id = (e.target as HTMLElement).closest<HTMLElement>('[data-del]')?.dataset.del;
-      if (!id || !confirm('이 등재 목록을 지울까요? 자동 표시도 다시 계산합니다.')) return;
+      if (!id || !(await appConfirm('이 등재 목록을 지울까요? 자동 표시도 다시 계산합니다.', { ok: '지우기', danger: true }))) return;
       await api.deleteJournalList(id);
       await renderLists();
       ctx.bus.emit('library:changed', undefined);
@@ -158,7 +158,8 @@ export const settingsModule: RendererModule = {
       try {
         show(await fn());
       } catch (err) {
-        alert(err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(err));
+        // 설정 창을 가리지 않게 알림으로 (예: 키 형식이 틀림)
+        toast({ title: '처리하지 못했습니다', text: err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(err), kind: 'warn' });
       }
     };
 
@@ -170,7 +171,9 @@ export const settingsModule: RendererModule = {
       }),
     );
     dlg.querySelector('[data-act=clear-key]')!.addEventListener('click', () => {
-      if (confirm('저장된 API 키를 삭제할까요?')) void run(() => api.clearApiKey());
+      void appConfirm('저장된 API 키를 삭제할까요?', { ok: '삭제', danger: true }).then((ok) => {
+        if (ok) void run(() => api.clearApiKey());
+      });
     });
     dlg.querySelector('[data-act=folder]')!.addEventListener('click', () => run(() => api.choosePaperFolder()));
     modelSel.addEventListener('change', () => run(() => api.setClaudeModel(modelSel.value)));

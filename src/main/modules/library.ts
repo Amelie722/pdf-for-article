@@ -38,6 +38,7 @@ export const libraryModule: MainModule = {
         anns.get(a.doc_id)!.push(a);
       }
       const papers = listPapers(db);
+      const translated = new Set(db.all<{ doc_id: string }>("SELECT doc_id FROM translations WHERE status = 'done'").map((r) => r.doc_id));
       return db.all<DocRow>('SELECT * FROM documents ORDER BY added_at DESC').map((r) => {
         const list = anns.get(r.id) ?? [];
         const notes = list.filter((a) => a.note);
@@ -48,6 +49,7 @@ export const libraryModule: MainModule = {
           doc: toRecord(r),
           paper: papers.get(r.id) ?? null,
           collectionIds: memberships.get(r.id) ?? [],
+          hasTranslation: translated.has(r.id),
           annotationCount: list.length,
           noteCount: notes.length,
           preview,

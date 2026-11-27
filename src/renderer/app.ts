@@ -4,6 +4,7 @@ import { Bus } from './bus';
 import { modules } from './modules';
 import type { RendererContext } from './modules/types';
 import { PdfViewer } from './modules/viewer';
+import { appAlert, toast } from './ui';
 
 declare global {
   interface Window {
@@ -76,6 +77,16 @@ async function openPath(path: string): Promise<void> {
     viewer.fitWidth();
     updateZoom();
     bus.emit('document:opened', { doc, pdf });
+    // 지난번에 읽던 쪽으로 (첫 쪽이 아니면)
+    if (doc.lastPage > 1 && doc.lastPage <= pdf.numPages) {
+      const page = doc.lastPage;
+      setTimeout(() => {
+        if (current?.id !== doc.id) return;
+        viewer.container.scrollTop = viewer.pages[page - 1]?.div.offsetTop - 10 || 0;
+        toast({ title: `지난번에 읽던 ${page}쪽이에요`, actions: [{ label: '처음부터', run: () => viewer.scrollTo(1) }], timeout: 6000 });
+      }, 120);
+    }
+    void api.setReadingPosition(doc.id, Math.max(1, doc.lastPage), pdf.numPages);
   };
   opening = (opening ?? Promise.resolve()).then(run, run);
   return opening;
@@ -99,7 +110,7 @@ async function openDialog() {
 
 function showError(err: unknown) {
   console.error(err);
-  alert(`PDF를 열 수 없습니다.\n${err instanceof Error ? err.message : String(err)}`);
+  void appAlert(err instanceof Error ? err.message : String(err), 'PDF를 열 수 없습니다');
 }
 
 window.addEventListener('app:zoom-changed', () => updateZoom());
@@ -108,6 +119,16 @@ window.addEventListener('app:zoom-changed', () => updateZoom());
 const pageInput = document.getElementById('page-input') as HTMLInputElement;
 const pageTotal = document.getElementById('page-total')!;
 let pageRaf = 0;
+/** 읽던 자리 저장 (스크롤이 멈춘 뒤 한 번) */
+let savePosTimer: ReturnType<typeof setTimeout> | null = null;
+const saveReadingPosition = () => {
+  if (savePosTimer) clearTimeout(savePosTimer);
+  savePosTimer = setTimeout(() => {
+    if (current && viewer.pdf) void api.setReadingPosition(current.id, viewer.currentPage(), viewer.pages.length);
+  }, 1200);
+};
+viewer.container.addEventListener('scroll', saveReadingPosition, { passive: true });
+
 function updatePage() {
   pageRaf = 0;
   const v = currentActive();
@@ -261,6 +282,17 @@ document.addEventListener('drop', (e) => {
 
 // 다른 곳에서 PDF를 열었을 때 (이미 실행 중인 상태)
 api.onOpenPath((p) => void openPath(p).catch(showError));
+// 다운로드 폴더에 새 PDF가 들어오면 라이브러리에 넣고 알려 준다
+api.onDownloadArrived((e) => {
+  bus.emit('library:changed', undefined);
+  toast({
+    title: '논문이 도착했어요',
+    text: e.fileName,
+    kind: 'ok',
+    actions: [{ label: '바로 읽기', primary: true, run: () => void openPath(e.path).catch(showError) }],
+    timeout: 15000,
+  });
+});
 
 // 처음 실행될 때 받은 PDF
 showView('home');

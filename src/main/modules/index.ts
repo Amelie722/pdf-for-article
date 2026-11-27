@@ -7,7 +7,8 @@ import { paperModule } from './paper';
 import { settingsModule } from './settings';
 import { suggestModule } from './suggest';
 import { translateModule } from './translate';
+import { watchModule } from './watch';
 import { usageModule } from './usage';
 import type { MainModule } from './types';
 
-export const modules: MainModule[] = [documentsModule, annotationsModule, paperModule, libraryModule, settingsModule, askModule, usageModule, translateModule, suggestModule];
+export const modules: MainModule[] = [documentsModule, annotationsModule, paperModule, libraryModule, settingsModule, askModule, usageModule, translateModule, suggestModule, watchModule];

@@ -1,6 +1,6 @@
 // 모아보기: 모든 문서의 하이라이트·메모를 한 화면에서 거르고, 찾고, 복사한다.
 import type { AnnotationWithDoc } from '../../shared/types';
-import { escapeHtml } from '../ui';
+import { appAlert, escapeHtml } from '../ui';
 import { COLORS } from './annotations';
 import type { RendererContext, RendererModule } from './types';
 
@@ -105,7 +105,7 @@ export const collectionModule: RendererModule = {
       try {
         await ctx.openPath(a.path);
       } catch {
-        alert(`파일을 찾을 수 없습니다.\n${a.path}\n\n파일을 옮겼다면 새 위치에서 한 번 열어 주세요. 하이라이트는 그대로 연결됩니다.`);
+        void appAlert(`${a.path}\n\n파일을 옮겼다면 새 위치에서 한 번 열어 주세요. 하이라이트는 그대로 연결됩니다.`, '파일을 찾을 수 없습니다');
         return;
       }
       setTimeout(() => viewer.scrollTo(a.page, a.rects[0]?.y ?? 0), 50);

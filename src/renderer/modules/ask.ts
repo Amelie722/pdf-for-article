@@ -3,7 +3,7 @@ import { fmtTokens, fmtUsd } from '../../shared/pricing';
 import { AppSettings, AskEvent, CLAUDE_MODELS, ChatMessage, TokenUsage } from '../../shared/types';
 import { Citation, parseAnswer, renderAnswer } from '../citations';
 import { fullText } from '../pdftext';
-import { el, escapeHtml, showSidebarTab } from '../ui';
+import { appConfirm, el, escapeHtml, showSidebarTab } from '../ui';
 import type { RendererContext, RendererModule } from './types';
 
 const BILLING_URL = 'https://console.anthropic.com/settings/billing';
@@ -231,7 +231,7 @@ export const askModule: RendererModule = {
     form.querySelector('[data-act=clear]')!.addEventListener('click', async () => {
       const doc = ctx.currentDoc();
       if (!doc || running || !messages.length) return;
-      if (!confirm('이 논문의 Claude 대화 기록을 모두 지울까요?')) return;
+      if (!(await appConfirm('이 논문의 Claude 대화 기록을 모두 지울까요?', { ok: '지우기', danger: true }))) return;
       await api.clearChat(doc.id);
       await reload();
     });

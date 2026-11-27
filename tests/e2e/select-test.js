@@ -8,7 +8,7 @@ const check = (n, ok, d = '') => (results.push(ok), console.log(ok ? 'PASS' : 'F
   const app = await electron.launch({ executablePath: path.join(project, 'node_modules/electron/dist/electron.exe'), args: [project], env: { ...process.env, PAPER_READER_DATA_DIR: dataDir } });
   const win = await app.firstWindow();
   win.on('pageerror', (e) => console.log('[pageerror]', e.message));
-  await win.waitForSelector('#lib-table');
+  await win.waitForSelector('#lib-table', { state: 'attached' });
   await app.evaluate(({ BrowserWindow }, p) => BrowserWindow.getAllWindows()[0].webContents.send('documents:open-path-event', p), pdfPath);
   const until = async (fn, ms = 30000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await win.evaluate(fn)) return; await win.waitForTimeout(200); } throw new Error('timeout'); };
   await until(() => !!document.querySelector('#viewer-ko .page[data-page="2"]'));

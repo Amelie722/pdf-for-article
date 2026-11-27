@@ -71,6 +71,10 @@ const tbPdf = join(work, 'tb', 'tables.pdf');
 copyFileSync(join(fixtures, 'tables.pdf'), tbPdf);
 results.push(run('표 번역 (칸 단위)', 'table-test.js', [project, join(work, 'tb', 'data'), tbPdf]));
 
+// 9) 첫 실행 안내·다운로드 폴더 지켜보기·읽기 상태·이어 읽기·서지 창 처음 한 번·앱 안 확인 창
+mkdirSync(join(work, 'ux'), { recursive: true });
+results.push(run('첫 실행·다운로드 도착·읽기 상태', 'ux-test.js', [project, join(work, 'ux', 'data'), join(fixtures, 'nature14539.pdf')]));
+
 console.log('\n=== 요약 ===');
 for (const r of results) console.log(`${r.ok ? '통과' : '실패'}  ${r.name}`);
 const failed = results.filter((r) => !r.ok).length;

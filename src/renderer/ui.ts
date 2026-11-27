@@ -104,3 +104,68 @@ export function renderMarkdown(src: string): string {
   closeList();
   return out.join('');
 }
+
+// ---- 알림(토스트)·확인 창: 윈도우 기본 경고창(alert/confirm) 대신 앱 안에서 띄운다 ----
+
+export interface ToastAction {
+  label: string;
+  primary?: boolean;
+  run?: () => void;
+}
+
+/** 오른쪽 아래에 잠깐 뜨는 알림. 반환값을 부르면 바로 닫힌다. */
+export function toast(opts: { title: string; text?: string; actions?: ToastAction[]; timeout?: number; kind?: 'info' | 'ok' | 'warn' }): () => void {
+  let box = document.getElementById('toasts');
+  if (!box) {
+    box = el('div', { id: 'toasts', role: 'status', 'aria-live': 'polite' });
+    document.body.appendChild(box);
+  }
+  const t = el('div', { class: `toast ${opts.kind ?? 'info'}` });
+  t.innerHTML = `<div class="toast-body"><b>${escapeHtml(opts.title)}</b>${opts.text ? `<span>${escapeHtml(opts.text)}</span>` : ''}</div>`;
+  const acts = el('div', { class: 'toast-actions' });
+  const close = () => {
+    t.classList.add('out');
+    setTimeout(() => t.remove(), 200);
+  };
+  for (const a of opts.actions ?? []) {
+    const b = el('button', { type: 'button', class: a.primary ? 'primary' : '' }, a.label);
+    b.addEventListener('click', () => {
+      close();
+      a.run?.();
+    });
+    acts.appendChild(b);
+  }
+  const x = el('button', { type: 'button', class: 'toast-x', title: '닫기', 'aria-label': '닫기' }, '×');
+  x.addEventListener('click', close);
+  acts.appendChild(x);
+  t.appendChild(acts);
+  box.appendChild(t);
+  const ms = opts.timeout ?? (opts.actions?.length ? 12000 : 5000);
+  if (ms > 0) setTimeout(close, ms);
+  return close;
+}
+
+function appDialog(opts: { title: string; message: string; ok: string; cancel?: string; danger?: boolean }): Promise<boolean> {
+  let dlg = document.getElementById('app-dialog') as HTMLDialogElement | null;
+  if (!dlg) {
+    dlg = el('dialog', { id: 'app-dialog' });
+    document.body.appendChild(dlg);
+  }
+  dlg.innerHTML = `<form method="dialog"><h3>${escapeHtml(opts.title)}</h3><p class="app-dialog-msg">${escapeHtml(opts.message)}</p>
+    <menu>${opts.cancel ? `<button value="cancel">${escapeHtml(opts.cancel)}</button>` : ''}<button value="ok" class="${opts.danger ? 'danger' : 'primary'}">${escapeHtml(opts.ok)}</button></menu></form>`;
+  const d = dlg;
+  d.returnValue = '';
+  d.showModal();
+  (d.querySelector('button[value=ok]') as HTMLButtonElement).focus();
+  return new Promise((resolve) => d.addEventListener('close', () => resolve(d.returnValue === 'ok'), { once: true }));
+}
+
+/** 앱 안의 안내 창 (확인 버튼 하나) */
+export function appAlert(message: string, title = '알림'): Promise<void> {
+  return appDialog({ title, message, ok: '확인' }).then(() => undefined);
+}
+
+/** 앱 안의 확인 창. 확인을 누르면 true */
+export function appConfirm(message: string, opts: { title?: string; ok?: string; danger?: boolean } = {}): Promise<boolean> {
+  return appDialog({ title: opts.title ?? '확인', message, ok: opts.ok ?? '확인', cancel: '취소', danger: opts.danger });
+}

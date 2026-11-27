@@ -2,14 +2,14 @@
 // 새 기능을 넣을 때: shared/types.ts의 Api에 함수를, Channels에 같은 이름으로 채널을 넣으면 여기서 자동으로 연결된다.
 // (화면 → main 호출은 모두 ipcRenderer.invoke. 아래 EVENT·특수 함수만 직접 쓴다)
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import { Api, AskEvent, Channels } from '../shared/types';
+import { Api, AskEvent, Channels, DownloadArrived } from '../shared/types';
 import type { TranslationInfo } from '../shared/translation';
 
 /** main이 보내는 알림 채널 (invoke가 아님) */
-const EVENT_CHANNELS = new Set<string>([Channels.openPathEvent, Channels.askEvent, Channels.translationEvent]);
+const EVENT_CHANNELS = new Set<string>([Channels.openPathEvent, Channels.askEvent, Channels.translationEvent, Channels.downloadArrivedEvent]);
 
 /** invoke가 아닌 함수들 */
-type SpecialMethods = 'getPathForFile' | 'onOpenPath' | 'onAskEvent' | 'onTranslationEvent';
+type SpecialMethods = 'getPathForFile' | 'onOpenPath' | 'onAskEvent' | 'onTranslationEvent' | 'onDownloadArrived';
 
 // 컴파일할 때 확인: Api의 모든 호출 함수에 같은 이름의 채널이 있어야 한다 (빠지면 여기서 오류)
 const _everyMethodHasChannel: Record<Exclude<keyof Api, SpecialMethods>, string> = Channels;
@@ -29,6 +29,9 @@ const api = {
   },
   onAskEvent: (cb: (e: AskEvent) => void) => {
     ipcRenderer.on(Channels.askEvent, (_e, ev: AskEvent) => cb(ev));
+  },
+  onDownloadArrived: (cb: (e: DownloadArrived) => void) => {
+    ipcRenderer.on(Channels.downloadArrivedEvent, (_e, ev: DownloadArrived) => cb(ev));
   },
   onTranslationEvent: (cb: (info: TranslationInfo) => void) => {
     ipcRenderer.on(Channels.translationEvent, (_e, info: TranslationInfo) => cb(info));

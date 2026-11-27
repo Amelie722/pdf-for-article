@@ -63,6 +63,17 @@ export const settingsModule: MainModule = {
       return readSettings(db);
     });
 
+    handle(Channels.chooseWatchFolder, async () => {
+      const r = await dialog.showOpenDialog({ title: '지켜볼 폴더 (보통 다운로드 폴더)', properties: ['openDirectory'] });
+      if (!r.canceled && r.filePaths[0]) setSetting(db, 'watchFolder', r.filePaths[0]);
+      return readSettings(db);
+    });
+    const PREF_KEYS = new Set(['watchEnabled', 'theme', 'textSize', 'colorLabels', 'onboardingDone']);
+    handle(Channels.setPreference, (_e, key: string, value: string) => {
+      if (!PREF_KEYS.has(key)) throw new Error('알 수 없는 설정');
+      setSetting(db, key, String(value).slice(0, 4000));
+      return readSettings(db);
+    });
     handle(Channels.setApiKey, (_e, key: string) => {
       const k = key.trim();
       if (!k.startsWith('sk-ant-')) throw new Error('Anthropic API 키는 sk-ant- 로 시작합니다.');

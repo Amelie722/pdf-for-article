@@ -14,6 +14,9 @@ export interface DocRow {
   added_at: string;
   last_opened_at: string;
   starred?: number;
+  read_status?: string;
+  last_page?: number;
+  page_count?: number;
 }
 
 export const toRecord = (r: DocRow): DocumentRecord => ({
@@ -23,6 +26,9 @@ export const toRecord = (r: DocRow): DocumentRecord => ({
   addedAt: r.added_at,
   lastOpenedAt: r.last_opened_at,
   starred: !!r.starred,
+  readStatus: r.read_status === 'reading' || r.read_status === 'done' ? r.read_status : '',
+  lastPage: r.last_page ?? 0,
+  pageCount: r.page_count ?? 0,
 });
 
 /** 문서 한 건. 없으면 오류 */
@@ -64,6 +70,16 @@ export const documentsModule: MainModule = {
       return res.canceled ? null : res.filePaths[0] ?? null;
     });
     ctx.handle(Channels.openPath, (_e, path: string) => openDocument(ctx.db, path));
+    ctx.handle(Channels.setReadingPosition, (_e, docId: string, page: number, pageCount: number) => {
+      ctx.db.run(
+        `UPDATE documents SET last_page = ?, page_count = ?, read_status = CASE WHEN read_status = '' THEN 'reading' ELSE read_status END WHERE id = ?`,
+        [Math.max(0, Math.floor(page)), Math.max(0, Math.floor(pageCount)), docId],
+      );
+    });
+    ctx.handle(Channels.setReadStatus, (_e, docIds: string[], status: string) => {
+      const st = status === 'reading' || status === 'done' ? status : '';
+      for (const id of docIds) ctx.db.run('UPDATE documents SET read_status = ? WHERE id = ?', [st, id]);
+    });
     ctx.handle(Channels.recentDocuments, (_e, limit: number) =>
       ctx.db
         .all<DocRow>('SELECT * FROM documents ORDER BY last_opened_at DESC LIMIT ?', [limit])

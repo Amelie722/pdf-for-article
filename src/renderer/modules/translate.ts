@@ -2,7 +2,7 @@
 import { fmtTokens, fmtUsd } from '../../shared/pricing';
 import type { GlossaryEntry, TranslationInfo } from '../../shared/translation';
 import { extractForTranslation } from '../translate-extract';
-import { escapeHtml } from '../ui';
+import { appConfirm, escapeHtml } from '../ui';
 import type { RendererContext, RendererModule } from './types';
 
 type Split = 'orig' | 'both' | 'ko';
@@ -430,7 +430,7 @@ export const translateModule: RendererModule = {
       } else if (act === 'cancel') {
         await api.cancelTranslation(doc.id);
       } else if (act === 'delete') {
-        if (!confirm('번역 기록과 번역본 PDF를 지울까요? 번역본 쪽 하이라이트·메모도 지워집니다. (원문 쪽은 남습니다)')) return;
+        if (!(await appConfirm('번역 기록과 번역본 PDF를 지울까요? 번역본 쪽 하이라이트·메모도 지워집니다. (원문 쪽은 남습니다)', { ok: '지우기', danger: true }))) return;
         await api.deleteTranslation(doc.id);
         await unload();
         await refresh();

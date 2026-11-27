@@ -74,7 +74,7 @@
             <option value="SCOPUS">SCOPUS</option>
             <option value="kci">KCI 등재·후보</option>
             <option value="DOAJ">DOAJ</option>
-            <option value="none">확인 필요</option>
+            <option value="none">목록에 없음</option>
           </select>
           <label class="check" title="중요 표시한 논문만"><input type="checkbox" id="lib-starred-only"> ★ 중요만</label>
           <label class="check"><input type="checkbox" id="lib-papers-only"> 논문만</label>
@@ -86,19 +86,21 @@
             <thead>
               <tr>
                 <th data-sort="star" style="width:34px" title="중요 표시로 정렬">★</th>
+                <th data-sort="status" style="width:76px">상태</th>
                 <th data-sort="author" style="width:18%">저자</th>
                 <th data-sort="year" style="width:7%">연도</th>
                 <th data-sort="title">제목</th>
                 <th data-sort="journal" style="width:18%">학술지</th>
-                <th data-sort="index" style="width:11%">등재</th>
-                <th data-sort="added" style="width:11%">추가일</th>
+                <th data-sort="index" class="idx-col" style="width:11%">등재</th>
+                <th data-sort="progress" style="width:110px">읽은 쪽</th>
+                <th data-sort="added" style="width:120px">추가일</th>
               </tr>
             </thead>
             <tbody></tbody>
           </table>
         </div>
         <div id="lib-cards" class="lib-cards" hidden></div>
-        <p class="lib-hint">더블클릭: 열기 · 우클릭: 컬렉션에 추가·빼기 · 왼쪽 컬렉션으로 끌어다 놓기: 분류 (Ctrl·Shift로 여러 개 선택) · 검색은 메모·하이라이트 내용까지</p>
+        <div id="lib-onboard" class="lib-onboard" hidden></div>
       </div>
     </section>
 
@@ -200,7 +202,6 @@
       </fieldset>
       <p class="pd-status"></p>
       <menu>
-        <button value="never" formnovalidate title="이 문서는 이 창을 자동으로 띄우지 않습니다 (Ctrl+I로 언제든 다시 열 수 있음)">이 문서는 다시 묻지 않기</button>
         <span class="spacer"></span>
         <button value="later" formnovalidate>나중에</button>
         <button value="apply" class="primary">적용</button>

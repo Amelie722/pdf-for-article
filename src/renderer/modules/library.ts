@@ -1,11 +1,11 @@
 // 라이브러리 (홈 화면): 왼쪽 컬렉션 트리, 가운데 논문 목록(표) 또는 카드.
 // 정렬·검색(메모·하이라이트 포함)·끌어다 분류·우클릭 메뉴·더블클릭으로 열기.
 import { formatAuthor, shortAuthors } from '../../shared/paper';
-import type { Collection, LibraryItem } from '../../shared/types';
-import { askText, escapeHtml } from '../ui';
+import type { Collection, LibraryItem, ReadStatus } from '../../shared/types';
+import { appAlert, appConfirm, askText, escapeHtml } from '../ui';
 import type { RendererContext, RendererModule } from './types';
 
-type SortKey = 'author' | 'year' | 'title' | 'journal' | 'added' | 'index' | 'star';
+type SortKey = 'author' | 'year' | 'title' | 'journal' | 'added' | 'index' | 'star' | 'status' | 'progress';
 type ViewMode = 'list' | 'cards';
 const DRAG_TYPE = 'application/x-paper-ids';
 const VIEW_KEY = 'library.view';
@@ -19,6 +19,8 @@ interface Row {
   added: string;
   index: string;
   star: string;
+  status: string;
+  progress: string;
 }
 
 const toRow = (item: LibraryItem): Row => {
@@ -32,14 +34,31 @@ const toRow = (item: LibraryItem): Row => {
     added: item.doc.addedAt,
     index: p?.isPaper ? p.indexing.join(', ') : '',
     star: item.doc.starred ? '★' : '',
+    // 정렬용: 읽는 중 → 안 읽음 → 다 읽음
+    status: item.doc.readStatus === 'reading' ? '1' : item.doc.readStatus === 'done' ? '3' : '2',
+    progress: item.doc.pageCount ? String(Math.round((item.doc.lastPage / item.doc.pageCount) * 1000)).padStart(4, '0') : '',
   };
 };
 
-/** 등재 표시: 없으면 '확인 필요' */
+const STATUS_LABEL: Record<string, string> = { '': '안 읽음', reading: '읽는 중', done: '다 읽음' };
+const statusHtml = (it: LibraryItem) =>
+  `<button type="button" class="status-pill s-${it.doc.readStatus || 'new'}" data-status="${it.doc.id}" title="눌러서 읽기 상태 바꾸기">${STATUS_LABEL[it.doc.readStatus]}</button>`;
+const progressHtml = (it: LibraryItem) => {
+  const { lastPage, pageCount } = it.doc;
+  if (!pageCount || !lastPage) return '';
+  const pct = Math.min(100, Math.round((lastPage / pageCount) * 100));
+  return `<span class="progress" title="마지막으로 본 쪽 ${lastPage} / ${pageCount}"><span class="bar"><i style="width:${pct}%"></i></span>${lastPage}/${pageCount}쪽</span>`;
+};
+/** 제목 옆 작은 표시: 번역본·메모 수 */
+const extrasHtml = (it: LibraryItem) =>
+  (it.hasTranslation ? '<span class="mini-tag ko" title="한국어 번역본 있음">번역본</span>' : '') +
+  (it.annotationCount ? `<span class="mini-tag" title="하이라이트·메모">✎ ${it.annotationCount}</span>` : '');
+
+/** 등재 표시 (등재 목록을 가져온 뒤에만 보인다) */
 const indexHtml = (it: LibraryItem) => {
   const p = it.paper;
   if (!p?.isPaper) return '';
-  if (!p.indexing.length) return '<span class="idx-badge need" title="설정 › 학술지 등재 목록을 가져오거나 서지 창에서 직접 지정">확인 필요</span>';
+  if (!p.indexing.length) return '<span class="idx-none">-</span>';
   return p.indexing.map((l) => `<span class="idx-badge${/KCI/.test(l) ? ' kci' : /SCOPUS/.test(l) ? ' scopus' : l === 'DOAJ' ? ' doaj' : ''}">${escapeHtml(l)}</span>`).join('');
 };
 const INDEX_GROUPS: Record<string, (l: string[]) => boolean> = {
@@ -80,6 +99,8 @@ export const libraryModule: RendererModule = {
     let anchor: string | null = null;
     let visible: Row[] = [];
     let view: ViewMode = localStorage.getItem(VIEW_KEY) === 'cards' ? 'cards' : 'list';
+    /** 학술지 등재 목록을 가져왔는지 (없으면 등재 칸·거르기를 숨긴다: 모든 논문에 '확인 필요'가 붙어 오류처럼 보였음) */
+    let hasIndexLists = false;
 
     const isCollection = (id: string) => collections.some((c) => c.id === id);
     const collName = (id: string) => collections.find((c) => c.id === id)?.name ?? '';
@@ -128,8 +149,7 @@ export const libraryModule: RendererModule = {
       return rows;
     };
 
-    const emptyText = () =>
-      items.length ? '조건에 맞는 문서가 없습니다.' : '아직 연 PDF가 없습니다. PDF를 창에 끌어다 놓거나 "PDF 열기"를 누르세요.';
+    const emptyText = () => (items.length ? '조건에 맞는 문서가 없습니다.' : '');
 
     const renderList = (rows: Row[]) => {
       thead.querySelectorAll<HTMLElement>('th').forEach((th) => {
@@ -137,7 +157,7 @@ export const libraryModule: RendererModule = {
         th.classList.toggle('desc', th.dataset.sort === sort.key && sort.dir === -1);
       });
       if (!rows.length) {
-        tbody.innerHTML = `<tr><td class="empty" colspan="7">${emptyText()}</td></tr>`;
+        tbody.innerHTML = items.length ? `<tr><td class="empty" colspan="9">${emptyText()}</td></tr>` : '';
         return;
       }
       tbody.innerHTML = rows
@@ -146,12 +166,14 @@ export const libraryModule: RendererModule = {
           const tag = r.item.paper?.isPaper ? '' : '<span class="tag-doc">PDF</span>';
           return `<tr draggable="true" data-id="${id}" class="${selected.has(id) ? 'selected' : ''}${r.item.doc.starred ? ' starred' : ''}" title="${escapeHtml(r.item.doc.path)}">
             <td class="star-cell">${starBtn(r.item)}</td>
+            <td class="status-cell">${statusHtml(r.item)}</td>
             <td>${escapeHtml(r.author)}</td>
             <td>${escapeHtml(r.year)}</td>
-            <td class="title">${tag}${escapeHtml(r.title)}</td>
+            <td class="title">${tag}${escapeHtml(r.title)}${extrasHtml(r.item)}</td>
             <td>${escapeHtml(r.journal)}</td>
-            <td class="idx-cell">${indexHtml(r.item)}</td>
-            <td>${new Date(r.added).toLocaleDateString('ko-KR')}</td>
+            <td class="idx-cell idx-col">${indexHtml(r.item)}</td>
+            <td class="progress-cell">${progressHtml(r.item)}</td>
+            <td class="added-cell">${new Date(r.added).toLocaleDateString('ko-KR')}<button type="button" class="row-more" data-more="${id}" title="더 보기 (컬렉션·상태·파일 위치)" aria-label="더 보기">⋯</button></td>
           </tr>`;
         })
         .join('');
@@ -159,7 +181,7 @@ export const libraryModule: RendererModule = {
 
     const renderCards = (rows: Row[]) => {
       if (!rows.length) {
-        cardsEl.innerHTML = `<p class="empty">${emptyText()}</p>`;
+        cardsEl.innerHTML = items.length ? `<p class="empty">${emptyText()}</p>` : '';
         return;
       }
       cardsEl.innerHTML = rows
@@ -183,7 +205,8 @@ export const libraryModule: RendererModule = {
             <h3>${it.paper?.isPaper ? '' : '<span class="tag-doc">PDF</span>'}${escapeHtml(r.title)}</h3>
             ${byline ? `<p class="byline">${escapeHtml(byline)}</p>` : ''}
             ${r.journal ? `<p class="journal">${escapeHtml(r.journal)}</p>` : ''}
-            ${it.paper?.isPaper ? `<div class="idx-badges">${indexHtml(it)}</div>` : ''}
+            <div class="card-meta">${statusHtml(it)}${progressHtml(it)}${it.hasTranslation ? '<span class="mini-tag ko">번역본</span>' : ''}</div>
+            ${it.paper?.isPaper && hasIndexLists && it.paper.indexing.length ? `<div class="idx-badges">${indexHtml(it)}</div>` : ''}
             ${tags ? `<div class="coll-tags">${tags}</div>` : ''}
             <p class="ann-count">하이라이트 ${it.annotationCount - it.noteCount} · 메모 ${it.noteCount}</p>
             ${preview ? `<ul class="preview">${preview}</ul>` : '<p class="preview-empty">아직 하이라이트·메모가 없습니다.</p>'}
@@ -198,8 +221,12 @@ export const libraryModule: RendererModule = {
         node === 'all' ? '전체' : node === 'unfiled' ? '미분류' : (collName(node) || '전체');
       countEl.textContent = `${visible.length}개`;
       unlinkBtn.hidden = !(isCollection(node) && selected.size);
-      tableWrap.hidden = view !== 'list';
-      cardsEl.hidden = view !== 'cards';
+      tableWrap.hidden = view !== 'list' || !items.length;
+      document.getElementById('lib-table')!.classList.toggle('no-index', !hasIndexLists);
+      indexFilterEl.hidden = !hasIndexLists;
+      onboardEl.hidden = !!items.length;
+      if (!items.length) void renderOnboarding();
+      cardsEl.hidden = view !== 'cards' || !items.length;
       viewBtns.forEach((b) => b.classList.toggle('active', b.dataset.viewMode === view));
       if (view === 'list') renderList(visible);
       else renderCards(visible);
@@ -219,7 +246,9 @@ export const libraryModule: RendererModule = {
     };
 
     const reload = async () => {
-      [items, collections] = await Promise.all([api.listLibrary(), api.listCollections()]);
+      let lists: unknown[];
+      [items, collections, lists] = await Promise.all([api.listLibrary(), api.listCollections(), api.listJournalLists()]);
+      hasIndexLists = lists.length > 0;
       if (node !== 'all' && node !== 'unfiled' && !isCollection(node)) node = 'all';
       const ids = new Set(items.map((i) => i.doc.id));
       selected = new Set([...selected].filter((id) => ids.has(id)));
@@ -245,6 +274,41 @@ export const libraryModule: RendererModule = {
     starredOnlyEl.addEventListener('change', renderMain);
     indexFilterEl.addEventListener('change', renderMain);
 
+    // ---- 읽기 상태 ----
+    const NEXT: Record<string, ReadStatus> = { '': 'reading', reading: 'done', done: '' };
+    const setStatus = async (ids: string[], st: ReadStatus) => {
+      await api.setReadStatus(ids, st);
+      await reload();
+    };
+
+    // ---- 첫 실행 안내 (라이브러리가 비었을 때) ----
+    const onboardEl = document.getElementById('lib-onboard')!;
+    const renderOnboarding = async () => {
+      const [s, login] = await Promise.all([api.getSettings(), api.cliLoginState().catch(() => 'unknown' as const)]);
+      const claudeOk = s.claudeProvider === 'api' ? s.hasApiKey : !!s.cliPath && login === 'in';
+      const step = (done: boolean, n: number, title: string, desc: string, action: string) =>
+        `<li class="ob-step${done ? ' done' : ''}"><span class="ob-num">${done ? '✓' : n}</span><div><b>${title}</b><p>${desc}</p></div>${action}</li>`;
+      onboardEl.innerHTML = `
+        <div class="ob-hero"><h2>논문을 받으면, 바로 읽고 정리하세요</h2>
+          <p>다운로드한 논문이 저절로 이곳에 모이고, 한국어 번역본과 함께 나란히 읽으며 하이라이트·메모하고, 궁금한 건 Claude에게 물을 수 있어요.</p></div>
+        <ol class="ob-steps">
+          ${step(claudeOk, 1, 'Claude 연결', claudeOk ? '연결됨 — 번역과 질문을 쓸 수 있어요.' : '번역·질문에 내 Claude 구독을 씁니다.', claudeOk ? '' : '<button type="button" data-ob="claude" class="primary">연결하기</button>')}
+          ${step(!!s.paperFolder, 2, '논문 폴더', s.paperFolder ? escapeHtml(s.paperFolder) : '정리한 논문을 모아 둘 폴더를 고르세요.', `<button type="button" data-ob="folder">${s.paperFolder ? '바꾸기' : '고르기'}</button>`)}
+          ${step(s.watchEnabled, 3, '다운로드 폴더 지켜보기', s.watchEnabled ? `${escapeHtml(s.watchFolder)}에 새 PDF가 생기면 바로 라이브러리에 넣어요.` : '켜 두면 내려받은 논문이 저절로 들어와요.', `<button type="button" data-ob="watch">${s.watchEnabled ? '끄기' : '켜기'}</button>`)}
+        </ol>
+        <div class="ob-drop" data-ob="open"><b>PDF를 여기에 끌어다 놓거나 눌러서 고르세요</b><span>논문이면 서지(저자·연도·학술지)를 찾아 정리해 드려요</span></div>`;
+    };
+    onboardEl.addEventListener('click', async (e) => {
+      const act = (e.target as HTMLElement).closest<HTMLElement>('[data-ob]')?.dataset.ob;
+      if (act === 'claude') window.dispatchEvent(new CustomEvent('app:command', { detail: 'settings' }));
+      else if (act === 'folder') await api.choosePaperFolder();
+      else if (act === 'watch') {
+        const s = await api.getSettings();
+        await api.setPreference('watchEnabled', s.watchEnabled ? '0' : '1');
+      } else if (act === 'open') window.dispatchEvent(new CustomEvent('app:command', { detail: 'open' }));
+      if (act && act !== 'open' && act !== 'claude') await renderOnboarding();
+    });
+
     // ---- 목록·카드 공통 조작 ----
     const idOf = (e: Event) => (e.target as HTMLElement).closest<HTMLElement>('[data-id]')?.dataset.id;
     const openItem = async (id: string) => {
@@ -253,7 +317,7 @@ export const libraryModule: RendererModule = {
       try {
         await ctx.openPath(item.doc.path);
       } catch {
-        alert(`파일을 찾을 수 없습니다.\n${item.doc.path}\n\n파일을 옮겼다면 새 위치에서 한 번 열어 주세요. 하이라이트·서지는 그대로 연결됩니다.`);
+        void appAlert(`${item.doc.path}\n\n파일을 옮겼다면 새 위치에서 한 번 열어 주세요. 하이라이트·서지는 그대로 연결됩니다.`, '파일을 찾을 수 없습니다');
       }
     };
 
@@ -310,6 +374,27 @@ export const libraryModule: RendererModule = {
         e.dataTransfer!.setData(DRAG_TYPE, JSON.stringify([...selected]));
         e.dataTransfer!.effectAllowed = 'copy';
       });
+      container.addEventListener('click', (e) => {
+        const t = e.target as HTMLElement;
+        const sid = t.closest<HTMLElement>('[data-status]')?.dataset.status;
+        if (sid) {
+          e.stopPropagation();
+          const it = items.find((i) => i.doc.id === sid);
+          if (it) void setStatus([sid], NEXT[it.doc.readStatus]);
+          return;
+        }
+        const mid = t.closest<HTMLElement>('[data-more]')?.dataset.more;
+        if (mid) {
+          e.stopPropagation();
+          if (!selected.has(mid)) {
+            selected = new Set([mid]);
+            anchor = mid;
+            updateSelection();
+          }
+          const r = t.getBoundingClientRect();
+          showMenu(r.left, r.bottom + 2);
+        }
+      }, true);
       container.addEventListener('contextmenu', (e) => {
         const id = idOf(e);
         if (!id) return;
@@ -362,6 +447,9 @@ export const libraryModule: RendererModule = {
       menu.innerHTML = `
         <li data-menu="open">${ids.length > 1 ? `열기 (첫 번째)` : '열기'}</li>
         <li data-menu="star">${sel.every((i) => i.doc.starred) ? '☆ 중요 표시 끄기' : '★ 중요 표시'}</li>
+        <li data-menu="st-done">✓ 다 읽음으로 표시</li>
+        <li data-menu="st-reading">읽는 중으로 표시</li>
+        <li data-menu="st-new">안 읽음으로 표시</li>
         <li class="sep"></li>
         <li class="has-sub">컬렉션에 추가 ▸
           <ul class="submenu">${collItems || '<li class="disabled">컬렉션이 없습니다</li>'}
@@ -397,6 +485,9 @@ export const libraryModule: RendererModule = {
       if (act === 'open' && ids[0]) await openItem(ids[0]);
       else if (act === 'star') await toggleStar(ids, !items.filter((i) => ids.includes(i.doc.id)).every((i) => i.doc.starred));
       else if (act === 'unlink') await unlink();
+      else if (act === 'st-done') await setStatus(ids, 'done');
+      else if (act === 'st-reading') await setStatus(ids, 'reading');
+      else if (act === 'st-new') await setStatus(ids, '');
       else if (act === 'new') {
         const name = await askText({ title: '새 컬렉션 이름', placeholder: '예: 학위논문 선행연구' });
         if (!name) return;
@@ -459,7 +550,7 @@ export const libraryModule: RendererModule = {
     };
     const needCollection = () => {
       if (isCollection(node)) return true;
-      alert('왼쪽에서 컬렉션을 먼저 고르세요.');
+      void appAlert('왼쪽에서 컬렉션을 먼저 고르세요.');
       return false;
     };
 
@@ -470,7 +561,7 @@ export const libraryModule: RendererModule = {
       if (!needCollection()) return;
       const c = collections.find((x) => x.id === node)!;
       const hasKids = collections.some((x) => x.parentId === c.id);
-      if (!confirm(`"${c.name}" 컬렉션${hasKids ? '과 하위 컬렉션' : ''}을 삭제할까요?\nPDF 파일과 하이라이트는 지워지지 않습니다.`)) return;
+      if (!(await appConfirm(`"${c.name}" 컬렉션${hasKids ? '과 하위 컬렉션' : ''}을 삭제할까요?\nPDF 파일과 하이라이트는 지워지지 않습니다.`, { ok: '삭제', danger: true }))) return;
       await api.deleteCollection(c.id);
       node = 'all';
       await reload();

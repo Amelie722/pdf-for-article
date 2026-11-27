@@ -2,7 +2,7 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { extractAbstract, formatAuthor, normalizePdfName, parseAuthor, shortAuthors, suggestFileName } from '../../shared/paper';
 import { INDEX_LABELS, type Author, type Collection, type CollectionSuggestion, type DocumentRecord, type IndexLabel, type PaperMeta, type PaperProbe, type PromptState } from '../../shared/types';
-import { escapeHtml } from '../ui';
+import { appAlert, escapeHtml } from '../ui';
 import { largestText, rangeText } from '../pdftext';
 import type { RendererContext, RendererModule } from './types';
 
@@ -263,7 +263,7 @@ export const paperModule: RendererModule = {
         if (action === 'apply') await apply(doc);
         else if (action === 'never' || action === 'later') await setPrompt(doc, action);
       } catch (err) {
-        alert(`처리하지 못했습니다.\n${err instanceof Error ? err.message : String(err)}`);
+        void appAlert(err instanceof Error ? err.message : String(err), '처리하지 못했습니다');
       }
     });
 
@@ -311,7 +311,11 @@ export const paperModule: RendererModule = {
         showChip();
         if (!before || paper.title !== before.title || paper.doi !== before.doi) bus.emit('paper:changed', { docId: doc.id, paper });
       }
-      if (paper.isPaper && (paper.promptState === '' || paper.promptState === 'later')) void openDialog(true);
+      // 서지 창은 논문마다 처음 열 때 한 번만 저절로 뜬다. 그다음부터는 위쪽 논문 칩(Ctrl+I)으로 연다.
+      if (paper.isPaper && paper.promptState === '') {
+        void openDialog(true);
+        paper = await api.updatePaper(doc.id, { promptState: 'later' });
+      }
     });
     bus.on('document:closed', () => {
       paper = null;

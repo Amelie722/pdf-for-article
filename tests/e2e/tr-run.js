@@ -42,7 +42,7 @@ const check = (name, ok, detail = '') => {
   };
   const shot = (n) => win.screenshot({ path: path.join(shots, n), timeout: 8000 }).catch(() => console.log('(스크린샷 건너뜀)'));
   await win.setViewportSize?.({ width: 1600, height: 1000 }).catch(() => {});
-  await win.waitForSelector('#lib-table');
+  await win.waitForSelector('#lib-table', { state: 'attached' });
 
   await app.evaluate(({ BrowserWindow }, p) => BrowserWindow.getAllWindows()[0].webContents.send('documents:open-path-event', p), pdfPath);
   await until(() => document.body.dataset.view === 'reader');

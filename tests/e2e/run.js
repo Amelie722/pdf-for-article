@@ -47,7 +47,7 @@ const check = (name, ok, detail = '') => {
     log('alert/confirm:', d.message().slice(0, 120));
     await d.accept();
   });
-  await win.waitForSelector('#lib-table');
+  await win.waitForSelector('#lib-table', { state: 'attached' });
   await win.screenshot({ path: path.join(shots, '01-library-empty.png'), timeout: 8000 }).catch(() => console.log('(스크린샷 건너뜀)'));
 
   // CSP 때문에 waitForFunction을 못 쓰므로 evaluate로 반복 확인
@@ -183,7 +183,7 @@ const check = (name, ok, detail = '') => {
   check('잘못된 키 → 알기 쉬운 오류', /API 키가 올바르지 않습니다/.test(err), err);
   await win.screenshot({ path: path.join(shots, '06-ask-error.png'), timeout: 8000 }).catch(() => console.log('(스크린샷 건너뜀)'));
 
-  // ---- 4. 한글 논문 (DOI 없음) → 다시 묻지 않기 ----
+  // ---- 4. 한글 논문 (DOI 없음) → 서지 창은 처음 한 번만 ----
   await open(path.join(docs, '다운로드_123.pdf'));
   await win.waitForSelector('#paper-dialog[open]', { timeout: 20000 });
   const ko = { title: await v('title'), authors: await v('authors'), year: await v('year'), file: await v('fileName') };
@@ -191,7 +191,7 @@ const check = (name, ok, detail = '') => {
   check('한글 논문 감지 + 제목 추측', ko.title === '생성형 인공지능을 활용한 대학원 수업 설계 연구', ko.title);
   check('한국 저자는 이름 전체', ko.file === '김철수(2024)_생성형 인공지능을 활용한 대학원 수업 설계 연구.pdf', ko.file);
   await win.screenshot({ path: path.join(shots, '07-paper-dialog-ko.png'), timeout: 8000 }).catch(() => console.log('(스크린샷 건너뜀)'));
-  await win.click('#paper-dialog button[value=never]');
+  await win.click('#paper-dialog button[value=later]');
   await win.waitForTimeout(300);
 
   // ---- 5. 일반 문서 ----
@@ -200,11 +200,11 @@ const check = (name, ok, detail = '') => {
   await win.waitForTimeout(500);
   check('일반 PDF는 창 안 띄움', !(await win.isVisible('#paper-dialog[open]')));
 
-  // 한글 논문 다시 열기 → 창 안 뜸
+  // 한글 논문 다시 열기 → 창 안 뜸 (처음 한 번만 자동으로 뜸)
   await open(path.join(docs, '다운로드_123.pdf'));
   await until(() => /논문/.test(document.getElementById('paper-chip').textContent) && !/일반/.test(document.getElementById('paper-chip').textContent));
   await win.waitForTimeout(800);
-  check('다시 묻지 않기 유지', !(await win.isVisible('#paper-dialog[open]')));
+  check('서지 창은 논문마다 처음 열 때만', !(await win.isVisible('#paper-dialog[open]')));
 
   // ---- 6. 라이브러리 + 컬렉션 ----
   // 카드 미리보기용 메모·하이라이트 (LeCun 논문)
@@ -287,8 +287,9 @@ const check = (name, ok, detail = '') => {
   ws.addRow(['Journal title', 'ISSN', 'eISSN', 'Publisher name', 'Web of Science Core Collection']);
   ws.addRow(['NATURE', '0028-0836', '1476-4687', 'NATURE PORTFOLIO', 'Science Citation Index Expanded']);
   await wb.xlsx.writeFile(wosXlsx);
-  const beforeIdx = await win.textContent('#lib-table tbody tr:has-text("Deep learning") .idx-cell');
-  check('목록 없을 때 등재 "확인 필요"', /확인 필요/.test(beforeIdx), beforeIdx);
+  // 등재 목록이 없으면 등재 칸·거르기를 숨긴다 (예전엔 모든 논문에 '확인 필요'가 붙어 오류처럼 보였음)
+  const noIdx = await win.evaluate(() => getComputedStyle(document.querySelector('#lib-table tbody tr .idx-cell')).display === 'none' && document.getElementById('lib-index-filter').hidden);
+  check('목록 없을 때 등재 칸·거르기 숨김', noIdx);
   await win.click('[data-cmd=settings]');
   await win.waitForSelector('#settings-dialog[open]');
   await setNextFile(scopusCsv);
@@ -307,7 +308,7 @@ const check = (name, ok, detail = '') => {
   const afterIdx = await win.textContent('#lib-table tbody tr:has-text("Deep learning") .idx-cell');
   check('ISSN으로 자동 등재 표시 (SCIE·SCOPUS)', /SCIE/.test(afterIdx) && /SCOPUS/.test(afterIdx), afterIdx);
   const koIdx = await win.textContent('#lib-table tbody tr:has-text("생성형") .idx-cell');
-  check('목록에 없는 학술지는 "확인 필요"', /확인 필요/.test(koIdx), koIdx);
+  check('목록에 없는 학술지는 빈 표시(-)', koIdx.trim() === '-', koIdx);
   await win.selectOption('#lib-index-filter', 'wos');
   check('등재 필터 (SSCI·SCIE·A&HCI)', (await win.locator('#lib-table tbody tr[data-id]').count()) === 1);
   await win.selectOption('#lib-index-filter', '');
