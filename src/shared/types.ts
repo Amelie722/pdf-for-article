@@ -151,6 +151,15 @@ export interface LibraryItem {
   annotationText: string;
 }
 
+/** 라이브러리에서 삭제한 결과 */
+export interface DeleteResult {
+  deleted: number;
+  /** 휴지통으로 보낸 파일 수 (번역본 포함) */
+  trashed: number;
+  /** 휴지통으로 못 보낸 파일 이름 (다른 프로그램이 열고 있는 등) */
+  failed: string[];
+}
+
 /** Claude 연결 방식: Claude Code(사용자 구독) 또는 API 키 */
 export type ClaudeProvider = 'cli' | 'api';
 
@@ -319,6 +328,12 @@ export interface Api {
   deleteCollection(id: string): Promise<void>;
   addToCollection(collectionId: string, docIds: string[]): Promise<void>;
   removeFromCollection(collectionId: string, docIds: string[]): Promise<void>;
+  /**
+   * 라이브러리에서 삭제. 하이라이트·메모·대화·번역 기록은 남겨 두고 목록에서만 숨긴다 (restoreDocuments로 되살림,
+   * 같은 PDF를 다시 넣어도 되살아남). trashFiles면 PDF와 번역본 파일을 Windows 휴지통으로 보낸다 (영구 삭제 아님).
+   */
+  deleteDocuments(docIds: string[], opts: { trashFiles: boolean }): Promise<DeleteResult>;
+  restoreDocuments(docIds: string[]): Promise<void>;
   /** 탐색기에서 파일 위치 열기 */
   revealDocument(docId: string): Promise<void>;
   /** 중요 표시(★) 켜기·끄기 */
@@ -410,6 +425,8 @@ export const Channels = {
   addToCollection: 'library:add-to-collection',
   removeFromCollection: 'library:remove-from-collection',
   revealDocument: 'library:reveal',
+  deleteDocuments: 'library:delete-documents',
+  restoreDocuments: 'library:restore-documents',
   setStarred: 'library:set-starred',
   getSettings: 'settings:get',
   setClaudeModel: 'settings:set-model',

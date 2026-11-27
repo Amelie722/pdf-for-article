@@ -17,7 +17,14 @@ export interface DocRow {
   read_status?: string;
   last_page?: number;
   page_count?: number;
+  deleted_at?: string | null;
 }
+
+/**
+ * 라이브러리에 보이는 문서만 고르는 조건. 라이브러리에서 삭제한 문서는 기록(하이라이트·메모·번역)을 남겨 두고 숨기므로,
+ * 문서 "목록"을 만드는 모든 곳은 이 조건을 붙인다. (문서 한 건을 ID로 읽는 곳은 붙이지 않는다)
+ */
+export const ACTIVE_DOC = 'deleted_at IS NULL';
 
 export const toRecord = (r: DocRow): DocumentRecord => ({
   id: r.id,
@@ -50,6 +57,8 @@ export async function openDocument(db: Db, path: string): Promise<OpenedFile> {
       now,
       id,
     ]);
+    // 라이브러리에서 지웠던 PDF를 다시 넣으면: 같은 문서(내용이 같음)이므로 예전 하이라이트·메모·번역·컬렉션과 함께 되살린다
+    if (existing.deleted_at) db.run('UPDATE documents SET deleted_at = NULL, added_at = ? WHERE id = ?', [now, id]);
   } else {
     db.run(
       'INSERT INTO documents (id, path, file_name, added_at, last_opened_at) VALUES (?, ?, ?, ?, ?)',
@@ -82,7 +91,7 @@ export const documentsModule: MainModule = {
     });
     ctx.handle(Channels.recentDocuments, (_e, limit: number) =>
       ctx.db
-        .all<DocRow>('SELECT * FROM documents ORDER BY last_opened_at DESC LIMIT ?', [limit])
+        .all<DocRow>(`SELECT * FROM documents WHERE ${ACTIVE_DOC} ORDER BY last_opened_at DESC LIMIT ?`, [limit])
         .map(toRecord),
     );
   },

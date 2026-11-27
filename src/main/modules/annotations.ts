@@ -55,6 +55,7 @@ export const annotationsModule: MainModule = {
         .all<AnnRow>(
           `SELECT a.*, d.file_name, d.path FROM annotations a
            JOIN documents d ON d.id = a.doc_id
+           WHERE d.deleted_at IS NULL
            ORDER BY d.last_opened_at DESC, a.page, a.created_at`,
         )
         .map((r) => ({ ...toAnnotation(r), fileName: r.file_name!, path: r.path! })),

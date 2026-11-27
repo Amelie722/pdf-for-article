@@ -143,6 +143,8 @@ const MIGRATIONS: string[] = [
   `ALTER TABLE documents ADD COLUMN read_status TEXT NOT NULL DEFAULT '';
    ALTER TABLE documents ADD COLUMN last_page INTEGER NOT NULL DEFAULT 0;
    ALTER TABLE documents ADD COLUMN page_count INTEGER NOT NULL DEFAULT 0;`,
+  // v9: 라이브러리에서 삭제 (기록만 숨긴다: 되돌리기·같은 PDF를 다시 넣으면 하이라이트·메모가 되살아난다)
+  `ALTER TABLE documents ADD COLUMN deleted_at TEXT;`,
 ];
 
 export class Db {

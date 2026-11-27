@@ -145,19 +145,28 @@ export function toast(opts: { title: string; text?: string; actions?: ToastActio
   return close;
 }
 
-function appDialog(opts: { title: string; message: string; ok: string; cancel?: string; danger?: boolean }): Promise<boolean> {
+function appDialog(opts: { title: string; message: string; ok: string; cancel?: string; danger?: boolean; check?: { label: string; checked?: boolean } }): Promise<{ ok: boolean; checked: boolean }> {
   let dlg = document.getElementById('app-dialog') as HTMLDialogElement | null;
   if (!dlg) {
     dlg = el('dialog', { id: 'app-dialog' });
     document.body.appendChild(dlg);
   }
-  dlg.innerHTML = `<form method="dialog"><h3>${escapeHtml(opts.title)}</h3><p class="app-dialog-msg">${escapeHtml(opts.message)}</p>
+  const check = opts.check
+    ? `<label class="check app-dialog-check"><input type="checkbox" name="app-check"${opts.check.checked ? ' checked' : ''}> ${escapeHtml(opts.check.label)}</label>`
+    : '';
+  dlg.innerHTML = `<form method="dialog"><h3>${escapeHtml(opts.title)}</h3><p class="app-dialog-msg">${escapeHtml(opts.message)}</p>${check}
     <menu>${opts.cancel ? `<button value="cancel">${escapeHtml(opts.cancel)}</button>` : ''}<button value="ok" class="${opts.danger ? 'danger' : 'primary'}">${escapeHtml(opts.ok)}</button></menu></form>`;
   const d = dlg;
   d.returnValue = '';
   d.showModal();
   (d.querySelector('button[value=ok]') as HTMLButtonElement).focus();
-  return new Promise((resolve) => d.addEventListener('close', () => resolve(d.returnValue === 'ok'), { once: true }));
+  return new Promise((resolve) =>
+    d.addEventListener(
+      'close',
+      () => resolve({ ok: d.returnValue === 'ok', checked: !!d.querySelector<HTMLInputElement>('[name=app-check]')?.checked }),
+      { once: true },
+    ),
+  );
 }
 
 /** 앱 안의 안내 창 (확인 버튼 하나) */
@@ -167,7 +176,17 @@ export function appAlert(message: string, title = '알림'): Promise<void> {
 
 /** 앱 안의 확인 창. 확인을 누르면 true */
 export function appConfirm(message: string, opts: { title?: string; ok?: string; danger?: boolean } = {}): Promise<boolean> {
-  return appDialog({ title: opts.title ?? '확인', message, ok: opts.ok ?? '확인', cancel: '취소', danger: opts.danger });
+  return appDialog({ title: opts.title ?? '확인', message, ok: opts.ok ?? '확인', cancel: '취소', danger: opts.danger }).then((r) => r.ok);
+}
+
+/** 체크 상자 하나가 붙은 확인 창. 취소하면 null, 확인하면 체크 여부 */
+export function appConfirmCheck(
+  message: string,
+  opts: { title?: string; ok?: string; danger?: boolean; check: { label: string; checked?: boolean } },
+): Promise<{ checked: boolean } | null> {
+  return appDialog({ title: opts.title ?? '확인', message, ok: opts.ok ?? '확인', cancel: '취소', danger: opts.danger, check: opts.check }).then((r) =>
+    r.ok ? { checked: r.checked } : null,
+  );
 }
 
 // ---- 하이라이트 색의 뜻 (설정에서 바꿀 수 있음) ----

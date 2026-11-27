@@ -30,7 +30,8 @@ export const watchModule: MainModule = {
 
     const arrived = async (path: string) => {
       // 이미 라이브러리에 있는 파일(같은 경로)이면 넘어간다. 내용이 같은 파일은 openDocument가 같은 항목으로 묶는다.
-      if (db.get('SELECT 1 AS x FROM documents WHERE lower(path) = lower(?)', [path])) return;
+      // 라이브러리에서 지운 문서는 "있는 것"으로 치지 않는다: 같은 이름으로 새로 받으면 다시 넣는다.
+      if (db.get('SELECT 1 AS x FROM documents WHERE lower(path) = lower(?) AND deleted_at IS NULL', [path])) return;
       const { doc } = await openDocument(db, path);
       const ev: DownloadArrived = { docId: doc.id, path, fileName: basename(path) };
       const win = getWindow();

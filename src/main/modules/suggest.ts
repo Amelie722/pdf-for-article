@@ -32,7 +32,7 @@ export const suggestModule: MainModule = {
       const items = db.all<{ collection_id: string; title: string }>(
         `SELECT ci.collection_id, COALESCE(NULLIF(p.title, ''), d.file_name) AS title
            FROM collection_items ci JOIN documents d ON d.id = ci.doc_id LEFT JOIN papers p ON p.doc_id = d.id
-          WHERE ci.doc_id != ? ORDER BY ci.added_at DESC`,
+          WHERE ci.doc_id != ? AND d.deleted_at IS NULL ORDER BY ci.added_at DESC`,
         [docId],
       );
       const titles = new Map<string, string[]>();

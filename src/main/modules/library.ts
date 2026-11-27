@@ -1,8 +1,10 @@
 // 라이브러리 모듈: 문서 + 서지 목록, 컬렉션(폴더 트리) 관리.
 import { shell } from 'electron';
 import { randomUUID } from 'node:crypto';
-import { Channels, Collection, LibraryItem } from '../../shared/types';
-import { DocRow, getDocument, toRecord } from './documents';
+import { existsSync, mkdirSync, renameSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { Channels, Collection, DeleteResult, LibraryItem } from '../../shared/types';
+import { ACTIVE_DOC, DocRow, getDocument, toRecord } from './documents';
 import { listPapers } from './paper';
 import type { MainModule } from './types';
 
@@ -39,7 +41,7 @@ export const libraryModule: MainModule = {
       }
       const papers = listPapers(db);
       const translated = new Set(db.all<{ doc_id: string }>("SELECT doc_id FROM translations WHERE status = 'done'").map((r) => r.doc_id));
-      return db.all<DocRow>('SELECT * FROM documents ORDER BY added_at DESC').map((r) => {
+      return db.all<DocRow>(`SELECT * FROM documents WHERE ${ACTIVE_DOC} ORDER BY added_at DESC`).map((r) => {
         const list = anns.get(r.id) ?? [];
         const notes = list.filter((a) => a.note);
         const preview = [...notes, ...list.filter((a) => !a.note)]
@@ -97,6 +99,40 @@ export const libraryModule: MainModule = {
 
     handle(Channels.revealDocument, (_e, docId: string) => {
       shell.showItemInFolder(getDocument(db, docId).path);
+    });
+
+    // 라이브러리에서 삭제: 기록은 지우지 않고 숨긴다 (되돌리기·같은 PDF를 다시 넣으면 그대로 되살아남).
+    // 파일까지 지우기를 고르면 영구 삭제가 아니라 Windows 휴지통으로 보낸다. 번역본(KO) 파일도 같은 선택을 따른다.
+    // (번역본 파일은 저장된 번역으로 다시 만들 수 있으므로, 되살린 뒤 번역본을 열면 새로 만들어진다)
+    handle(Channels.deleteDocuments, async (_e, docIds: string[], opts: { trashFiles: boolean }): Promise<DeleteResult> => {
+      const now = new Date().toISOString();
+      const res: DeleteResult = { deleted: 0, trashed: 0, failed: [] };
+      for (const id of docIds) {
+        const row = db.get<DocRow>(`SELECT * FROM documents WHERE id = ? AND ${ACTIVE_DOC}`, [id]);
+        if (!row) continue;
+        db.run('UPDATE documents SET deleted_at = ? WHERE id = ?', [now, id]);
+        res.deleted++;
+        if (!opts?.trashFiles) continue;
+        const ko = db.get<{ out_path: string }>('SELECT out_path FROM translations WHERE doc_id = ?', [id])?.out_path ?? '';
+        for (const p of [row.path, ko]) {
+          if (!p || !existsSync(p)) continue;
+          try {
+            // 시험에서는 내 휴지통을 어지르지 않게 시험 폴더 안의 가짜 휴지통으로 옮긴다
+            if (process.env.PAPER_READER_FAKE_TRASH) {
+              mkdirSync(process.env.PAPER_READER_FAKE_TRASH, { recursive: true });
+              renameSync(p, join(process.env.PAPER_READER_FAKE_TRASH, basename(p)));
+            } else await shell.trashItem(p);
+            res.trashed++;
+          } catch {
+            res.failed.push(basename(p));
+          }
+        }
+      }
+      return res;
+    });
+
+    handle(Channels.restoreDocuments, (_e, docIds: string[]) => {
+      for (const id of docIds) db.run('UPDATE documents SET deleted_at = NULL WHERE id = ?', [id]);
     });
 
     handle(Channels.removeFromCollection, (_e, collectionId: string, docIds: string[]) => {

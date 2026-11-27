@@ -12,7 +12,13 @@ const here = dirname(fileURLToPath(import.meta.url));
 const project = join(here, '..', '..');
 const work = mkdtempSync(join(tmpdir(), 'paper-reader-e2e-'));
 // 시험 중 컬렉션 추천 같은 한 번 호출은 가짜 Claude로 (E2E_CLAUDE=1이면 실제 호출)
-const env = { ...process.env, SKIP_FOLLOWUP: '1', ...(process.env.E2E_CLAUDE === '1' ? {} : { PAPER_READER_FAKE_CLAUDE: '1' }) };
+// 시험 창은 화면 밖·투명·포커스 없음으로 띄운다 (쓰는 중인 화면을 가리거나 입력을 빼앗지 않게). 창을 보며 고칠 때는 E2E_SHOW=1
+const env = {
+  ...process.env,
+  SKIP_FOLLOWUP: '1',
+  ...(process.env.E2E_CLAUDE === '1' ? {} : { PAPER_READER_FAKE_CLAUDE: '1' }),
+  ...(process.env.E2E_SHOW === '1' ? {} : { PAPER_READER_HIDDEN_WINDOW: '1' }),
+};
 
 const run = (name, script, args, extraEnv = {}) => {
   console.log(`\n=== ${name} ===`);
@@ -77,6 +83,10 @@ results.push(run('표 번역 (칸 단위)', 'table-test.js', [project, join(work
 // 9) 첫 실행 안내·다운로드 폴더 지켜보기·읽기 상태·이어 읽기·서지 창 처음 한 번·앱 안 확인 창
 mkdirSync(join(work, 'ux'), { recursive: true });
 results.push(run('첫 실행·다운로드 도착·읽기 상태', 'ux-test.js', [project, join(work, 'ux', 'data'), join(fixtures, 'nature14539.pdf')]));
+
+// 10) 라이브러리에서 삭제·되돌리기·컬렉션 칩·일반 문서 컬렉션·서지 창 컬렉션
+mkdirSync(join(work, 'del'), { recursive: true });
+results.push(run('라이브러리 삭제·컬렉션 칩·일반 문서 컬렉션', 'delete-test.js', [project, join(work, 'del'), fixtures]));
 
 console.log('\n=== 요약 ===');
 for (const r of results) console.log(`${r.ok ? '통과' : '실패'}  ${r.name}`);

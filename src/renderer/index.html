@@ -62,7 +62,8 @@
         <div class="lib-bar">
           <h2 id="lib-title">전체</h2>
           <span id="lib-count" class="badge"></span>
-          <button id="lib-unlink" hidden title="선택한 논문을 이 컬렉션에서 빼기 (Delete)">컬렉션에서 빼기</button>
+          <button id="lib-unlink" hidden title="선택한 논문을 이 컬렉션에서만 빼기 (Delete). 라이브러리에는 남습니다">컬렉션에서 빼기</button>
+          <button id="lib-delete" class="danger-soft" hidden title="선택한 문서를 라이브러리 전체에서 삭제 (확인 창이 뜹니다. 되돌리기 Ctrl+Z)">🗑 라이브러리에서 삭제</button>
           <span class="spacer"></span>
           <span class="view-toggle" title="보기 방식">
             <button data-view-mode="list">☰ 목록</button><button data-view-mode="cards">▦ 카드</button>
@@ -90,7 +91,8 @@
                 <th data-sort="author" style="width:18%">저자</th>
                 <th data-sort="year" style="width:7%">연도</th>
                 <th data-sort="title">제목</th>
-                <th data-sort="journal" style="width:18%">학술지</th>
+                <th data-sort="journal" style="width:15%">학술지</th>
+                <th class="coll-col" style="width:15%">컬렉션</th>
                 <th data-sort="index" class="idx-col" style="width:11%">등재</th>
                 <th data-sort="progress" style="width:110px">읽은 쪽</th>
                 <th data-sort="added" style="width:120px">추가일</th>
@@ -169,15 +171,20 @@
     <form method="dialog">
       <h3 class="pd-title">서지 정보</h3>
       <p class="pd-sub"></p>
-      <p class="pd-colls"></p>
-      <div class="pd-suggest" hidden>
+      <div class="pd-suggest">
         <div class="pd-suggest-head">
-          <span class="pd-suggest-title">추천 컬렉션</span>
+          <span class="pd-suggest-title">컬렉션</span>
           <small class="pd-suggest-status"></small>
           <span class="spacer"></span>
-          <button type="button" data-act="suggest" title="Claude가 초록을 읽고 어울리는 컬렉션을 고릅니다 (구독 사용량 아주 조금)">초록으로 추천받기</button>
+          <button type="button" data-act="suggest" title="Claude가 초록(첫 쪽)을 읽고 어울리는 컬렉션을 고릅니다 (구독 사용량 아주 조금)">초록으로 추천받기</button>
         </div>
+        <p class="pd-colls"></p>
+        <div class="pd-coll-chips"></div>
         <ul class="pd-suggest-list"></ul>
+        <div class="pd-coll-new">
+          <input name="newColl" placeholder="새 컬렉션 이름 (예: 학위논문 선행연구)" autocomplete="off">
+          <button type="button" data-act="new-coll">＋ 만들어 넣기</button>
+        </div>
       </div>
       <label class="check"><input type="checkbox" name="isPaper"> 이 문서는 논문입니다 (논문 모드)</label>
       <div class="pd-grid">

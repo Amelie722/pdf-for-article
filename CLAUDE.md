@@ -15,6 +15,8 @@
   - 시험은 임시 폴더에서 `PAPER_READER_DATA_DIR`(데이터)·`PAPER_READER_FAKE_TRANSLATE=1`(가짜 번역)로 돌아 내 라이브러리·구독 사용량을 건드리지 않는다. 개발 모드 기본 데이터는 `%USERPROFILE%\PaperReader-dev` (AppData는 Claude 데스크톱 앱 안에서 켜면 그 앱 전용 폴더로 바뀌므로 쓰지 않는다).
   - 실제 Claude 호출까지: `E2E_CLAUDE=1`. 새 기능을 넣으면 `tests/e2e`에 시험을 추가하고 `run-all.mjs`에 등록한다.
   - 앱 CSP 때문에 Playwright `waitForFunction`은 안 된다. `evaluate`를 반복 호출해 기다린다.
+  - 시험 창은 `PAPER_READER_HIDDEN_WINDOW=1`로 화면 밖·투명·포커스 없음으로 띄운다(`run-all.mjs` 기본값, 보면서 고칠 때 `E2E_SHOW=1`). 사용자가 앱을 쓰는 중에 보이는 시험 창을 띄우지 않는다. 휴지통 시험은 `PAPER_READER_FAKE_TRASH`(가짜 휴지통 폴더).
+- 라이브러리에서 삭제는 `documents.deleted_at`로 숨기기만 한다(되돌리기·같은 PDF 다시 넣으면 되살아남). 문서 **목록**을 만드는 쿼리는 모두 `ACTIVE_DOC`(`deleted_at IS NULL`) 조건을 붙인다.
 - 성능: 무거운 CPU 작업은 main에서 하지 않는다 (번역본 PDF 만들기는 `render-worker.ts` 작업 스레드). PDF 쪽 그림은 `MAX_CANVAS_PIXELS` 상한, 글자 층은 한 번만 만들고 CSS 변수로 확대.
 - 보안: 새 창·외부 이동 금지(http/https만 기본 브라우저), 권한 요청 거절(클립보드 쓰기만 허용), CSP 유지.
 - Claude API 키는 main의 `settings-store.ts`에서 safeStorage로 암호화 저장하고, 화면(renderer)으로 절대 보내지 않는다. API 호출은 `main/modules/ask.ts`에서만 한다.

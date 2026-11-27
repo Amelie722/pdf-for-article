@@ -751,3 +751,37 @@ html[data-theme="dark"] .ask-chip { border-color: #33415e; background: var(--pan
 html[data-theme="dark"] .lib-bar .check { color: var(--text); }
 html[data-theme="dark"] .progress .bar { background: #3a404a; }
 html[data-theme="dark"] .lib-tree-head strong { color: var(--muted); }
+
+/* ---- 컬렉션 칩 (목록 열·카드): 컬렉션마다 버튼 하나, 누르면 그 컬렉션으로 ---- */
+.coll-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; max-width: 100%; vertical-align: middle; }
+.coll-chip { font-size: 11px; line-height: 18px; height: auto; padding: 0 8px; border-radius: 10px; border: 1px solid #d6e2fb; background: #eef3fd; color: #1a4fb8; max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.coll-chip:hover { background: #dfe9fd; border-color: #a9c1f5; }
+.coll-chip.here { background: #1a4fb8; color: #fff; border-color: #1a4fb8; }
+.coll-chip.more { background: transparent; color: var(--muted); border-style: dashed; }
+#lib-table td.coll-cell { white-space: normal; overflow: visible; padding-top: 4px; padding-bottom: 4px; }
+#lib-table td.coll-cell .coll-chips { flex-wrap: wrap; }
+.paper-card .coll-tags .coll-chips { flex-wrap: wrap; }
+html[data-theme="dark"] .coll-chip { background: #23314d; color: #9fc0ff; border-color: #33415e; }
+html[data-theme="dark"] .coll-chip.here { background: #3b6fd8; color: #fff; }
+
+/* 라이브러리에서 삭제 (컬렉션에서 빼기와 구분) */
+.ctx-menu li.danger { color: #b42318; }
+.ctx-menu li.danger:hover { background: #fdecea; }
+button.danger-soft { color: #b42318; border-color: #f3c1bc; background: #fff; }
+button.danger-soft:hover { background: #fdecea; }
+html[data-theme="dark"] button.danger-soft { background: transparent; color: #ff8a80; border-color: #6b2b27; }
+html[data-theme="dark"] .ctx-menu li.danger:hover { background: #3a1f1d; }
+.app-dialog-check { display: flex; align-items: center; gap: 6px; margin: 12px 0 0; font-size: 13px; }
+
+/* 서지 창의 컬렉션 영역: 있는 컬렉션을 모두 칩으로, 추천 표시, 새로 만들기 */
+.pd-coll-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; max-height: 132px; overflow: auto; }
+.pd-coll-chips .sug-chip { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sug-chip.rec { border-color: #f0b429; box-shadow: 0 0 0 1px #f0b429 inset; }
+.rec-tag { margin-left: 6px; font-size: 10.5px; font-weight: 700; color: #8a5a00; background: #fff4d6; border-radius: 8px; padding: 0 6px; }
+.sug-chip.on .rec-tag { background: rgba(255,255,255,.25); color: #fff; }
+.sug-name { flex: none; font-size: 12px; font-weight: 600; color: var(--accent-strong); }
+.pd-coll-new { display: flex; gap: 6px; margin-top: 8px; }
+.pd-coll-new input { flex: 1; min-width: 0; height: 28px; font-size: 12.5px; }
+.pd-coll-new button { height: 28px; font-size: 12px; padding: 0 10px; }
+.pd-suggest .pd-colls { margin: 4px 0 0; color: var(--muted); }
+form.not-paper .pd-grid, form.not-paper .pd-files, form.not-paper [data-act=refind] { display: none; }

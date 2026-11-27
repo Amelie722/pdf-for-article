@@ -2,7 +2,7 @@
 // 정렬·검색(메모·하이라이트 포함)·끌어다 분류·우클릭 메뉴·더블클릭으로 열기.
 import { formatAuthor, shortAuthors } from '../../shared/paper';
 import type { Collection, LibraryItem, ReadStatus } from '../../shared/types';
-import { appAlert, appConfirm, askText, escapeHtml } from '../ui';
+import { appAlert, appConfirm, appConfirmCheck, askText, escapeHtml, toast } from '../ui';
 import type { RendererContext, RendererModule } from './types';
 
 type SortKey = 'author' | 'year' | 'title' | 'journal' | 'added' | 'index' | 'star' | 'status' | 'progress';
@@ -88,6 +88,7 @@ export const libraryModule: RendererModule = {
     const starBtn = (it: LibraryItem) =>
       `<button class="star-btn${it.doc.starred ? ' on' : ''}" data-star="${it.doc.id}" title="${it.doc.starred ? '중요 표시 끄기' : '중요 표시'}">${it.doc.starred ? '★' : '☆'}</button>`;
     const unlinkBtn = document.getElementById('lib-unlink') as HTMLButtonElement;
+    const deleteBtn = document.getElementById('lib-delete') as HTMLButtonElement;
     const menu = document.getElementById('ctx-menu')!;
     const viewBtns = document.querySelectorAll<HTMLButtonElement>('[data-view-mode]');
 
@@ -104,6 +105,32 @@ export const libraryModule: RendererModule = {
 
     const isCollection = (id: string) => collections.some((c) => c.id === id);
     const collName = (id: string) => collections.find((c) => c.id === id)?.name ?? '';
+    const collPath = (id: string): string => {
+      const names: string[] = [];
+      for (let c = collections.find((x) => x.id === id), g = 0; c && g < 20; c = c.parentId ? collections.find((x) => x.id === c!.parentId) : undefined, g++) names.unshift(c.name);
+      return names.join(' / ');
+    };
+    /** 컬렉션 트리 순서 (칩을 늘 같은 순서로 보여 주려고) */
+    let treeOrder = new Map<string, number>();
+
+    // ---- 컬렉션 칩: 이 문서가 속한 컬렉션마다 버튼 하나. 누르면 그 컬렉션으로 간다 ----
+    /** "+N"을 눌러 칩을 모두 펼친 문서 */
+    const expandedChips = new Set<string>();
+    const collChipsHtml = (it: LibraryItem, max: number) => {
+      const ids = it.collectionIds.filter(isCollection).sort((a, b) => (treeOrder.get(a) ?? 0) - (treeOrder.get(b) ?? 0));
+      if (!ids.length) return '';
+      const all = expandedChips.has(it.doc.id);
+      const shown = all || ids.length <= max ? ids : ids.slice(0, max - 1);
+      const rest = ids.length - shown.length;
+      return (
+        `<span class="coll-chips">` +
+        shown
+          .map((cid) => `<button type="button" class="coll-chip${cid === node ? ' here' : ''}" data-goto="${cid}" title="${escapeHtml(collPath(cid))} 컬렉션 보기">${escapeHtml(collName(cid))}</button>`)
+          .join('') +
+        (rest ? `<button type="button" class="coll-chip more" data-chips-more="${it.doc.id}" title="${escapeHtml(ids.slice(shown.length).map(collPath).join(', '))}">+${rest}</button>` : '') +
+        `</span>`
+      );
+    };
 
     // ---- 트리 ----
     const renderTree = () => {
@@ -157,13 +184,13 @@ export const libraryModule: RendererModule = {
         th.classList.toggle('desc', th.dataset.sort === sort.key && sort.dir === -1);
       });
       if (!rows.length) {
-        tbody.innerHTML = items.length ? `<tr><td class="empty" colspan="9">${emptyText()}</td></tr>` : '';
+        tbody.innerHTML = items.length ? `<tr><td class="empty" colspan="10">${emptyText()}</td></tr>` : '';
         return;
       }
       tbody.innerHTML = rows
         .map((r) => {
           const id = r.item.doc.id;
-          const tag = r.item.paper?.isPaper ? '' : '<span class="tag-doc">PDF</span>';
+          const tag = r.item.paper?.isPaper ? '' : '<span class="tag-doc" title="논문이 아닌 일반 문서 (서지 없음)">문서</span>';
           return `<tr draggable="true" data-id="${id}" class="${selected.has(id) ? 'selected' : ''}${r.item.doc.starred ? ' starred' : ''}" title="${escapeHtml(r.item.doc.path)}">
             <td class="star-cell">${starBtn(r.item)}</td>
             <td class="status-cell">${statusHtml(r.item)}</td>
@@ -171,6 +198,7 @@ export const libraryModule: RendererModule = {
             <td>${escapeHtml(r.year)}</td>
             <td class="title">${tag}${escapeHtml(r.title)}${extrasHtml(r.item)}</td>
             <td>${escapeHtml(r.journal)}</td>
+            <td class="coll-cell">${collChipsHtml(r.item, 3)}</td>
             <td class="idx-cell idx-col">${indexHtml(r.item)}</td>
             <td class="progress-cell">${progressHtml(r.item)}</td>
             <td class="added-cell">${new Date(r.added).toLocaleDateString('ko-KR')}<button type="button" class="row-more" data-more="${id}" title="더 보기 (컬렉션·상태·파일 위치)" aria-label="더 보기">⋯</button></td>
@@ -189,11 +217,7 @@ export const libraryModule: RendererModule = {
           const it = r.item;
           const id = it.doc.id;
           const byline = [r.author, r.year && `(${r.year})`].filter(Boolean).join(' ');
-          const tags = it.collectionIds
-            .map(collName)
-            .filter(Boolean)
-            .map((n) => `<span class="coll-tag">${escapeHtml(n)}</span>`)
-            .join('');
+          const tags = collChipsHtml(it, 5);
           const preview = it.preview
             .map(
               (p) => `<li style="--c:${p.color}" class="${p.note ? 'is-note' : ''}">
@@ -202,7 +226,7 @@ export const libraryModule: RendererModule = {
             .join('');
           return `<article class="paper-card${selected.has(id) ? ' selected' : ''}${it.doc.starred ? ' starred' : ''}" draggable="true" data-id="${id}" title="${escapeHtml(it.doc.path)}">
             ${starBtn(it)}
-            <h3>${it.paper?.isPaper ? '' : '<span class="tag-doc">PDF</span>'}${escapeHtml(r.title)}</h3>
+            <h3>${it.paper?.isPaper ? '' : '<span class="tag-doc" title="논문이 아닌 일반 문서 (서지 없음)">문서</span>'}${escapeHtml(r.title)}</h3>
             ${byline ? `<p class="byline">${escapeHtml(byline)}</p>` : ''}
             ${r.journal ? `<p class="journal">${escapeHtml(r.journal)}</p>` : ''}
             <div class="card-meta">${statusHtml(it)}${progressHtml(it)}${it.hasTranslation ? '<span class="mini-tag ko">번역본</span>' : ''}</div>
@@ -221,6 +245,7 @@ export const libraryModule: RendererModule = {
         node === 'all' ? '전체' : node === 'unfiled' ? '미분류' : (collName(node) || '전체');
       countEl.textContent = `${visible.length}개`;
       unlinkBtn.hidden = !(isCollection(node) && selected.size);
+      deleteBtn.hidden = !selected.size;
       tableWrap.hidden = view !== 'list' || !items.length;
       document.getElementById('lib-table')!.classList.toggle('no-index', !hasIndexLists);
       indexFilterEl.hidden = !hasIndexLists;
@@ -238,6 +263,7 @@ export const libraryModule: RendererModule = {
         el.classList.toggle('selected', selected.has(el.dataset.id!)),
       );
       unlinkBtn.hidden = !(isCollection(node) && selected.size);
+      deleteBtn.hidden = !selected.size;
     };
 
     const render = () => {
@@ -249,6 +275,10 @@ export const libraryModule: RendererModule = {
       let lists: unknown[];
       [items, collections, lists] = await Promise.all([api.listLibrary(), api.listCollections(), api.listJournalLists()]);
       hasIndexLists = lists.length > 0;
+      treeOrder = new Map();
+      const walk = (parentId: string | null) =>
+        collections.filter((c) => c.parentId === parentId).forEach((c) => (treeOrder.set(c.id, treeOrder.size), walk(c.id)));
+      walk(null);
       if (node !== 'all' && node !== 'unfiled' && !isCollection(node)) node = 'all';
       const ids = new Set(items.map((i) => i.doc.id));
       selected = new Set([...selected].filter((id) => ids.has(id)));
@@ -339,8 +369,28 @@ export const libraryModule: RendererModule = {
         },
         true,
       );
+      // 컬렉션 칩: 누르면 그 컬렉션으로 가고, "+N"은 이 문서의 칩을 모두 펼친다 (행 선택·열기는 하지 않음)
+      container.addEventListener(
+        'click',
+        (e) => {
+          const t = e.target as HTMLElement;
+          const go = t.closest<HTMLElement>('[data-goto]')?.dataset.goto;
+          const more = t.closest<HTMLElement>('[data-chips-more]')?.dataset.chipsMore;
+          if (!go && !more) return;
+          e.stopPropagation();
+          if (more) {
+            expandedChips.add(more);
+            renderMain();
+          } else if (go && isCollection(go)) {
+            node = go;
+            selected.clear();
+            render();
+          }
+        },
+        true,
+      );
       container.addEventListener('dblclick', (e) => {
-        if ((e.target as HTMLElement).closest('[data-star]')) e.stopImmediatePropagation();
+        if ((e.target as HTMLElement).closest('[data-star], [data-goto], [data-chips-more]')) e.stopImmediatePropagation();
       }, true);
       container.addEventListener('click', (e) => {
         const id = idOf(e);
@@ -415,10 +465,72 @@ export const libraryModule: RendererModule = {
       await reload();
     };
     unlinkBtn.addEventListener('click', unlink);
+
+    // ---- 라이브러리에서 삭제 ----
+    // 기록(하이라이트·메모·대화·번역)은 남기고 목록에서만 숨긴다 → 되돌리기(알림 버튼·Ctrl+Z), 같은 PDF를 다시 넣어도 되살아남.
+    /** 마지막으로 지운 묶음 (Ctrl+Z로 되살림) */
+    let lastDeleted: { ids: string[]; trashed: number } | null = null;
+    const restoreDeleted = async () => {
+      const d = lastDeleted;
+      if (!d) return;
+      lastDeleted = null;
+      await api.restoreDocuments(d.ids);
+      await reload();
+      toast({
+        title: `${d.ids.length}개를 되살렸습니다`,
+        text: d.trashed ? 'PDF 파일은 Windows 휴지통에서 "복원"하면 다시 열 수 있어요.' : '하이라이트·메모·컬렉션도 그대로입니다.',
+        kind: 'ok',
+      });
+    };
+    const deleteSelected = async () => {
+      const ids = [...selected];
+      const sel = items.filter((i) => ids.includes(i.doc.id));
+      if (!sel.length) return;
+      const notes = sel.reduce((n, i) => n + i.noteCount, 0);
+      const hls = sel.reduce((n, i) => n + i.annotationCount - i.noteCount, 0);
+      const kos = sel.filter((i) => i.hasTranslation).length;
+      const what = sel.length === 1 ? `"${toRow(sel[0]).title}"` : `${sel.length}개 문서`;
+      const msg =
+        `${what}를 라이브러리에서 삭제할까요?\n` +
+        `딸린 기록: 메모 ${notes}개 · 하이라이트 ${hls}개${kos ? ` · 번역본 ${kos}개` : ''}\n` +
+        `기록은 바로 지우지 않습니다. 삭제 뒤 [되돌리기](Ctrl+Z)를 누르거나, 같은 PDF를 다시 넣으면 되살아납니다.\n` +
+        `컬렉션에서만 빼려면 취소하고 "컬렉션에서 빼기"를 쓰세요.`;
+      const r = await appConfirmCheck(msg, {
+        title: '라이브러리에서 삭제',
+        ok: '삭제',
+        danger: true,
+        check: { label: `PDF 파일도 Windows 휴지통으로 보내기${kos ? ' (번역본 파일 포함)' : ''}`, checked: false },
+      });
+      if (!r) return;
+      const res = await api.deleteDocuments(ids, { trashFiles: r.checked });
+      lastDeleted = { ids, trashed: res.trashed };
+      selected.clear();
+      await reload();
+      toast({
+        title: `${res.deleted}개를 라이브러리에서 삭제했습니다`,
+        text: res.failed.length
+          ? `휴지통으로 못 보낸 파일: ${res.failed.join(', ')} (다른 프로그램이 열고 있을 수 있어요)`
+          : res.trashed
+            ? `파일 ${res.trashed}개를 휴지통으로 보냈습니다.`
+            : 'PDF 파일은 그대로 있습니다.',
+        kind: res.failed.length ? 'warn' : 'info',
+        actions: [{ label: '되돌리기 (Ctrl+Z)', primary: true, run: () => void restoreDeleted() }],
+        timeout: 12000,
+      });
+    };
+    deleteBtn.addEventListener('click', () => void deleteSelected());
+
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') hideMenu();
       if (document.body.dataset.view !== 'home' || document.querySelector('dialog[open]')) return;
-      if (e.key === 'Delete' && e.target === document.body) void unlink();
+      const typing = e.target instanceof HTMLElement && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName));
+      if (!typing && (e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && lastDeleted) {
+        e.preventDefault();
+        void restoreDeleted();
+        return;
+      }
+      // Delete: 컬렉션 안에서는 이 컬렉션에서 빼기, 전체·미분류에서는 라이브러리에서 삭제(확인 창을 거침)
+      if (e.key === 'Delete' && e.target === document.body) void (isCollection(node) ? unlink() : deleteSelected());
       if (e.key === 'a' && e.ctrlKey && e.target === document.body) {
         e.preventDefault();
         selected = new Set(visible.map((r) => r.item.doc.id));
@@ -456,7 +568,9 @@ export const libraryModule: RendererModule = {
             <li class="sep"></li><li data-menu="new">＋ 새 컬렉션 만들어 넣기…</li></ul>
         </li>
         ${isCollection(node) ? `<li data-menu="unlink">"${escapeHtml(collName(node))}"에서 빼기</li>` : ''}
-        ${ids.length === 1 ? '<li class="sep"></li><li data-menu="reveal">파일 위치 보기</li>' : ''}`;
+        ${ids.length === 1 ? '<li class="sep"></li><li data-menu="reveal">파일 위치 보기</li>' : ''}
+        <li class="sep"></li>
+        <li data-menu="delete" class="danger">🗑 라이브러리에서 삭제${ids.length > 1 ? ` (${ids.length}개)` : ''}…</li>`;
       menu.hidden = false;
       const { innerWidth: w, innerHeight: h } = window;
       menu.style.left = `${Math.min(x, w - menu.offsetWidth - 8)}px`;
@@ -485,6 +599,7 @@ export const libraryModule: RendererModule = {
       if (act === 'open' && ids[0]) await openItem(ids[0]);
       else if (act === 'star') await toggleStar(ids, !items.filter((i) => ids.includes(i.doc.id)).every((i) => i.doc.starred));
       else if (act === 'unlink') await unlink();
+      else if (act === 'delete') await deleteSelected();
       else if (act === 'st-done') await setStatus(ids, 'done');
       else if (act === 'st-reading') await setStatus(ids, 'reading');
       else if (act === 'st-new') await setStatus(ids, '');

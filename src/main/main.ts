@@ -188,8 +188,19 @@ async function start(): Promise<void> {
     if (!url.startsWith('file://')) e.preventDefault();
   });
   win.on('closed', () => (win = null));
-  if (testDataDir) {
+  if (testDataDir && process.env.PAPER_READER_HIDDEN_WINDOW === '1') {
+    // 숨긴 시험 창: 화면 밖에, 완전히 투명하게, 포커스를 받을 수 없게 띄운다 (쓰고 있는 화면·입력에 영향 없음).
+    // show:false로만 두면 그리기·애니메이션이 멈춰 PDF 화면 시험이 안 되므로 "보이지만 화면 밖"으로 둔다.
+    win.setFocusable(false);
+    win.setOpacity(0);
+    win.setBounds({ x: -32000, y: -32000, width: 1400, height: 900 });
+    win.webContents.setBackgroundThrottling(false);
     win.showInactive();
+    win.setBounds({ x: -32000, y: -32000, width: 1400, height: 900 });
+  } else if (testDataDir) {
+    win.showInactive();
+  }
+  if (testDataDir) {
     // 화면 제목이 바뀌어도 시험 창이라는 표시는 남긴다 (사용 중인 앱과 헷갈리지 않게)
     win.on('page-title-updated', (e, t) => {
       e.preventDefault();

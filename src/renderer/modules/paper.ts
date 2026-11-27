@@ -43,7 +43,7 @@ export const paperModule: RendererModule = {
       chip.textContent = paper.isPaper
         ? `논문 · ${[shortAuthors(paper.authors), paper.year].filter(Boolean).join(' ') || '서지 확인 필요'}`
         : '일반 PDF';
-      chip.title = paper.isPaper ? '논문 모드입니다. 눌러서 서지 정보·파일 정리 (Ctrl+I)' : '논문으로 지정하려면 누르세요 (Ctrl+I)';
+      chip.title = paper.isPaper ? '논문 모드입니다. 눌러서 서지 정보·파일 정리 (Ctrl+I)' : '일반 문서입니다. 눌러서 컬렉션에 넣기·논문으로 지정 (Ctrl+I)';
     };
 
     // ---- 서지 창 ----
@@ -105,7 +105,6 @@ export const paperModule: RendererModule = {
     });
 
     // ---- 컬렉션 추천 ----
-    const sugBox = dlg.querySelector<HTMLElement>('.pd-suggest')!;
     const sugList = dlg.querySelector<HTMLElement>('.pd-suggest-list')!;
     const sugStatus = dlg.querySelector<HTMLElement>('.pd-suggest-status')!;
     const sugBtn = dlg.querySelector<HTMLButtonElement>('[data-act=suggest]')!;
@@ -119,23 +118,101 @@ export const paperModule: RendererModule = {
       for (let c = collList.find((x) => x.id === id), g = 0; c && g < 20; c = c.parentId ? collList.find((x) => x.id === c!.parentId) : undefined, g++) names.unshift(c.name);
       return names.join(' / ');
     };
+    // ---- 컬렉션 고르기: 있는 컬렉션을 모두 칩으로 보여 주고 눌러서 넣기·빼기 (논문·일반 문서 모두) ----
+    // 추천을 받았으면 추천한 컬렉션을 앞에 두고 '추천' 표시, 이유는 아래 목록에.
+    const chipsEl = dlg.querySelector<HTMLElement>('.pd-coll-chips')!;
+    const newCollEl = f('newColl');
+    const treeOrdered = () => {
+      const out: Collection[] = [];
+      const walk = (parentId: string | null) => collList.filter((c) => c.parentId === parentId).forEach((c) => (out.push(c), walk(c.id)));
+      walk(null);
+      return out;
+    };
     const renderColls = () => {
       const names = [...memberOf].map(pathName).filter(Boolean);
-      dlg.querySelector('.pd-colls')!.textContent = `소속 컬렉션: ${names.length ? names.join(', ') : '없음'}`;
+      dlg.querySelector('.pd-colls')!.textContent = `들어 있는 곳: ${names.length ? names.join(', ') : '아직 없음'}`;
+      const doc = ctx.currentDoc();
+      const sg = doc ? sugCache.get(doc.id) : undefined;
+      const rec = new Map((sg?.picks ?? []).map((p) => [p.collectionId, p.reason]));
+      const ordered = treeOrdered().sort((a, b) => Number(rec.has(b.id)) - Number(rec.has(a.id)));
+      chipsEl.innerHTML = ordered.length
+        ? ordered
+            .map((c) => {
+              const on = memberOf.has(c.id);
+              const r = rec.get(c.id);
+              return `<button type="button" class="sug-chip${on ? ' on' : ''}${r !== undefined ? ' rec' : ''}" data-cid="${escapeHtml(c.id)}" aria-pressed="${on}" title="${escapeHtml(pathName(c.id))}${r ? ` — 추천: ${r}` : ''}">${on ? '✓' : '+'} ${escapeHtml(pathName(c.id))}${r !== undefined ? '<small class="rec-tag">추천</small>' : ''}</button>`;
+            })
+            .join('')
+        : '<small class="muted">컬렉션이 아직 없습니다. 아래에서 새로 만드세요.</small>';
     };
     const renderSuggest = (sg: CollectionSuggestion) => {
-      sugStatus.textContent = sg.error ? sg.error : sg.picks.length || sg.newName ? '눌러서 넣기·빼기' : '어울리는 컬렉션을 찾지 못했습니다';
+      sugStatus.textContent = sg.error ? sg.error : sg.picks.length || sg.newName ? '추천 표시가 붙은 곳을 눌러 넣으세요' : '어울리는 컬렉션을 찾지 못했습니다';
       sugStatus.classList.toggle('err', !!sg.error);
       const rows = sg.picks
-        .filter((pk) => collList.some((c) => c.id === pk.collectionId))
-        .map((pk) => {
-          const on = memberOf.has(pk.collectionId);
-          return `<li><button type="button" class="sug-chip${on ? ' on' : ''}" data-cid="${escapeHtml(pk.collectionId)}">${on ? '✓' : '+'} ${escapeHtml(pathName(pk.collectionId) || pk.name)}</button><span class="sug-reason">${escapeHtml(pk.reason)}</span></li>`;
-        });
+        .filter((pk) => collList.some((c) => c.id === pk.collectionId) && pk.reason)
+        .map((pk) => `<li><span class="sug-name">${escapeHtml(pathName(pk.collectionId) || pk.name)}</span><span class="sug-reason">${escapeHtml(pk.reason)}</span></li>`);
       if (sg.newName)
         rows.push(`<li><button type="button" class="sug-chip new" data-new="${escapeHtml(sg.newName)}">+ 새 컬렉션 ‘${escapeHtml(sg.newName)}’ 만들어 넣기</button><span class="sug-reason">${escapeHtml(sg.newReason || '어울리는 기존 컬렉션이 없습니다')}</span></li>`);
       sugList.innerHTML = rows.join('');
+      renderColls();
     };
+    /** 새 컬렉션을 만들고 이 문서를 바로 넣는다 */
+    const createAndAdd = async (name: string) => {
+      const doc = ctx.currentDoc();
+      if (!doc || !name.trim()) return;
+      const c = await api.createCollection(name, null);
+      await api.addToCollection(c.id, [doc.id]);
+      collList = await api.listCollections();
+      memberOf.add(c.id);
+      renderColls();
+      bus.emit('library:changed', undefined);
+    };
+    const addNewFromInput = async () => {
+      const name = newCollEl.value.trim();
+      if (!name) return void newCollEl.focus();
+      const same = collList.find((c) => c.name === name && !c.parentId);
+      const doc = ctx.currentDoc();
+      if (same && doc) {
+        // 이미 같은 이름이 있으면 새로 만들지 않고 그곳에 넣는다
+        if (!memberOf.has(same.id)) {
+          await api.addToCollection(same.id, [doc.id]);
+          memberOf.add(same.id);
+          renderColls();
+          bus.emit('library:changed', undefined);
+        }
+      } else await createAndAdd(name);
+      newCollEl.value = '';
+    };
+    dlg.querySelector('[data-act=new-coll]')!.addEventListener('click', () => void addNewFromInput());
+    newCollEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault(); // 서지 창이 제출(적용)되지 않게
+        void addNewFromInput();
+      }
+    });
+    const toggleMember = async (cid: string) => {
+      const doc = ctx.currentDoc();
+      if (!doc) return;
+      if (memberOf.has(cid)) {
+        await api.removeFromCollection(cid, [doc.id]);
+        memberOf.delete(cid);
+      } else {
+        await api.addToCollection(cid, [doc.id]);
+        memberOf.add(cid);
+      }
+      renderColls();
+      bus.emit('library:changed', undefined);
+    };
+    chipsEl.addEventListener('click', async (e) => {
+      const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-cid]');
+      if (!btn) return;
+      btn.disabled = true;
+      try {
+        await toggleMember(btn.dataset.cid!);
+      } finally {
+        btn.disabled = false;
+      }
+    });
     const runSuggest = async (docId: string) => {
       if (!curPdf) return;
       sugBtn.disabled = true;
@@ -145,7 +222,9 @@ export const paperModule: RendererModule = {
       try {
         const head = await rangeText(curPdf, 1, 2);
         const { abstract, keywords } = extractAbstract(head);
-        const sg = await api.suggestCollections(docId, { title: f('title').value.trim(), abstract, keywords });
+        // 일반 문서는 초록이 없으니 첫 쪽 글과 파일 이름으로 고르게 한다
+        const title = f('title').value.trim() || (ctx.currentDoc()?.fileName ?? '').replace(/\.pdf$/i, '');
+        const sg = await api.suggestCollections(docId, { title, abstract: abstract || head.replace(/\s+/g, ' ').slice(0, 2500), keywords });
         if (!sg.error) sugCache.set(docId, sg);
         if (ctx.currentDoc()?.id === docId) renderSuggest(sg);
       } catch (err) {
@@ -167,28 +246,14 @@ export const paperModule: RendererModule = {
       btn.disabled = true;
       try {
         if (btn.dataset.new) {
-          const c = await api.createCollection(btn.dataset.new, null);
-          await api.addToCollection(c.id, [doc.id]);
-          collList = await api.listCollections();
-          memberOf.add(c.id);
           const sg = sugCache.get(doc.id);
-          const next: CollectionSuggestion = { picks: [{ collectionId: c.id, name: c.name, reason: sg?.newReason || '새로 만든 컬렉션' }], newName: '', newReason: '' };
+          const name = btn.dataset.new;
+          await createAndAdd(name);
+          const c = collList.find((x) => x.name === name && memberOf.has(x.id));
+          const next: CollectionSuggestion = { picks: c ? [{ collectionId: c.id, name: c.name, reason: sg?.newReason || '새로 만든 컬렉션' }] : [], newName: '', newReason: '' };
           sugCache.set(doc.id, next);
           renderSuggest(next);
-        } else {
-          const cid = btn.dataset.cid!;
-          if (memberOf.has(cid)) {
-            await api.removeFromCollection(cid, [doc.id]);
-            memberOf.delete(cid);
-          } else {
-            await api.addToCollection(cid, [doc.id]);
-            memberOf.add(cid);
-          }
-          const sg = sugCache.get(doc.id);
-          if (sg) renderSuggest(sg);
         }
-        renderColls();
-        bus.emit('library:changed', undefined);
       } finally {
         btn.disabled = false;
       }
@@ -204,8 +269,8 @@ export const paperModule: RendererModule = {
       memberOf = new Set(lib.find((i) => i.doc.id === doc.id)?.collectionIds ?? []);
       renderColls();
       dialogOpen = true;
-      // 컬렉션 추천: 새 논문이 아직 어느 컬렉션에도 없으면 자동으로, 아니면 버튼으로
-      sugBox.hidden = !(cur?.isPaper ?? true);
+      // 컬렉션 고르기는 논문·일반 문서 모두. 추천은 새 논문이 아직 어느 컬렉션에도 없으면 자동으로, 아니면 버튼으로
+      newCollEl.value = '';
       const cached = sugCache.get(doc.id);
       if (cached) renderSuggest(cached);
       else {
@@ -222,6 +287,7 @@ export const paperModule: RendererModule = {
           : 'PDF에서 서지를 추측했습니다. 틀린 부분을 고치고, 파일 정리 방법을 고르세요.'
         : `현재 파일: ${doc.path}`;
       f('isPaper').checked = cur?.isPaper ?? true;
+      form.classList.toggle('not-paper', !f('isPaper').checked);
       fillForm({ doi: '', title: '', authors: [], year: null, journal: '', ...cur });
       const suggested = f('fileName').value;
       const alreadyNamed = suggested.toLowerCase() === doc.fileName.toLowerCase();
@@ -239,6 +305,8 @@ export const paperModule: RendererModule = {
 
     form.addEventListener('input', (e) => {
       const name = (e.target as HTMLInputElement).name;
+      // 일반 문서면 서지·파일 정리 칸을 접는다 (논문 전용 동작을 강요하지 않음). 컬렉션은 그대로 쓸 수 있다
+      if (name === 'isPaper') form.classList.toggle('not-paper', !f('isPaper').checked);
       if (name === 'fileName') nameEdited = true;
       else if (['title', 'authors', 'year'].includes(name)) refreshName();
     });
@@ -288,7 +356,11 @@ export const paperModule: RendererModule = {
       paper = await api.updatePaper(doc.id, { ...v, confirmed: true, promptState: 'done', ...(idxChanged ? { indexing: idx, indexMode: 'manual' as const } : {}) });
       bus.emit('paper:changed', { docId: doc.id, paper });
       let updated = doc;
-      if (!v.isPaper) return; // 일반 PDF로 지정했으면 파일은 건드리지 않는다
+      if (!v.isPaper) {
+        // 일반 문서로 지정했으면 파일(이름·위치)은 건드리지 않는다. 목록의 논문/문서 표시는 바로 바꾼다
+        bus.emit('library:changed', undefined);
+        return;
+      }
       if (f('doRename').checked) {
         const name = normalizePdfName(f('fileName').value);
         if (name.toLowerCase() !== updated.fileName.toLowerCase()) updated = await api.renameDocument(doc.id, name);
