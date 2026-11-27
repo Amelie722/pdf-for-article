@@ -174,7 +174,7 @@ export function normalizePdfName(input: string): string {
 export function cleanTitle(s: string | undefined): string {
   const t = (s ?? '').replace(/\s+/g, ' ').trim();
   if (t.length < 6 || t.length > 300) return '';
-  if (/^(microsoft word|untitled|document\d*)\b/i.test(t) || /\.(docx?|pdf|tex)$/i.test(t)) return '';
+  if (/^(microsoft word|untitled|document\d*)\b/i.test(t) || /\.(docx?|pdf|tex|hwpx?|hml|pptx?|txt|rtf|odt)\b/i.test(t)) return ''; // 원본 파일 이름(예: "08 THESIS-22-042 (81-92).hwp")은 제목이 아니다
   return t;
 }
 

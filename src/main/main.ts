@@ -1,6 +1,6 @@
 // 앱 시작점: 창 생성, 데이터베이스 열기, 기능 모듈 등록, "PDF로 열기" 처리.
 import { app, BrowserWindow, ipcMain, Menu, session, shell } from 'electron';
-import { existsSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Channels } from '../shared/types';
 import { Db } from './db';
@@ -9,12 +9,29 @@ import type { ModuleContext } from './modules/types';
 import { checkForUpdatesManually, setupUpdater } from './updater';
 
 // 데이터 폴더를 영문 이름으로 고정 (Windows: %APPDATA%\\PaperReader)
-// 개발 모드(npm start)는 PaperReader-dev 를 써서 설치본의 데이터와 섞이지 않게 하고,
+// 개발 모드(npm start)는 따로 PaperReader-dev 를 써서 설치본의 데이터와 섞이지 않게 하고,
 // 설치본과 동시에 실행할 수 있게 한다 (단일 실행 잠금도 데이터 폴더 기준).
-const userDataName = app.isPackaged ? 'PaperReader' : 'PaperReader-dev';
 // 자동 테스트는 PAPER_READER_DATA_DIR로 임시 폴더를 쓴다 (개발 모드에서만)
 const testDataDir = !app.isPackaged ? process.env.PAPER_READER_DATA_DIR : undefined;
-app.setPath('userData', testDataDir || join(app.getPath('appData'), userDataName));
+// 개발판 데이터는 AppData가 아닌 사용자 폴더(C:\Users\이름\PaperReader-dev)에 둔다.
+// AppData는 앱을 누가 켰는지에 따라 다른 곳이 될 수 있다: Claude 데스크톱 앱(스토어 앱) 안에서 켜면
+// Windows가 AppData 쓰기를 그 앱 전용 폴더(...\Packages\Claude_...\LocalCache)로 돌려서, 바탕화면 아이콘으로
+// 켰을 때와 서로 다른 라이브러리를 보게 된다. 사용자 폴더는 그렇게 바뀌지 않는다.
+const devDataDir = join(app.getPath('home'), 'PaperReader-dev');
+app.setPath('userData', testDataDir || (app.isPackaged ? join(app.getPath('appData'), 'PaperReader') : devDataDir));
+if (!testDataDir && !app.isPackaged) moveOldDevData(join(app.getPath('appData'), 'PaperReader-dev'), devDataDir);
+
+/** 예전 개발판 데이터(AppData\PaperReader-dev)를 새 위치로 한 번 옮긴다 (새 위치에 라이브러리가 없을 때만) */
+function moveOldDevData(oldDir: string, newDir: string): void {
+  try {
+    if (existsSync(join(newDir, 'library.sqlite')) || !existsSync(join(oldDir, 'library.sqlite'))) return;
+    mkdirSync(newDir, { recursive: true });
+    copyFileSync(join(oldDir, 'library.sqlite'), join(newDir, 'library.sqlite'));
+    if (existsSync(join(oldDir, 'claude-sessions'))) cpSync(join(oldDir, 'claude-sessions'), join(newDir, 'claude-sessions'), { recursive: true });
+  } catch (err) {
+    console.error('[main] 예전 데이터 옮기기 실패', err);
+  }
+}
 
 let win: BrowserWindow | null = null;
 let db: Db | null = null;

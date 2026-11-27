@@ -12,7 +12,7 @@
 - 주석 좌표는 페이지 대비 비율(0~1). 확대 배율에 의존하는 값을 저장하지 않는다.
 - 사용자가 화면 문제를 알리면 먼저 사용자가 켜 둔 앱을 본다: 개발 앱은 `npm run start:debug`(127.0.0.1:9333 디버그 포트)로 켜 두고, Playwright `connectOverCDP`로 붙어 읽기만 한다(누르거나 바꾸지 않음).
 - 확인: `npm run typecheck` → `npm run test:e2e` (빌드 + `tests/e2e/*`의 실제 앱 조작 시험 전체, Playwright `_electron`).
-  - 시험은 임시 폴더에서 `PAPER_READER_DATA_DIR`(데이터)·`PAPER_READER_FAKE_TRANSLATE=1`(가짜 번역)로 돌아 내 라이브러리·구독 사용량을 건드리지 않는다. 개발 모드 기본 데이터는 `%APPDATA%\PaperReader-dev`.
+  - 시험은 임시 폴더에서 `PAPER_READER_DATA_DIR`(데이터)·`PAPER_READER_FAKE_TRANSLATE=1`(가짜 번역)로 돌아 내 라이브러리·구독 사용량을 건드리지 않는다. 개발 모드 기본 데이터는 `%USERPROFILE%\PaperReader-dev` (AppData는 Claude 데스크톱 앱 안에서 켜면 그 앱 전용 폴더로 바뀌므로 쓰지 않는다).
   - 실제 Claude 호출까지: `E2E_CLAUDE=1`. 새 기능을 넣으면 `tests/e2e`에 시험을 추가하고 `run-all.mjs`에 등록한다.
   - 앱 CSP 때문에 Playwright `waitForFunction`은 안 된다. `evaluate`를 반복 호출해 기다린다.
 - 성능: 무거운 CPU 작업은 main에서 하지 않는다 (번역본 PDF 만들기는 `render-worker.ts` 작업 스레드). PDF 쪽 그림은 `MAX_CANVAS_PIXELS` 상한, 글자 층은 한 번만 만들고 CSS 변수로 확대.
