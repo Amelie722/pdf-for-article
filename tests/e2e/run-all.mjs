@@ -92,6 +92,10 @@ results.push(run('라이브러리 삭제·컬렉션 칩·일반 문서 컬렉션
 mkdirSync(join(work, 'md'), { recursive: true });
 results.push(run('논문 MD 만들기', 'markdown-test.js', [project, join(work, 'md'), fixtures]));
 
+// 12) 같은 논문 중복 (같은 파일 다시 열기·DOI 같음·제목 같음·다른 논문임·이름 충돌)
+mkdirSync(join(work, 'dup'), { recursive: true });
+results.push(run('같은 논문 중복', 'duplicate-test.js', [project, join(work, 'dup'), fixtures]));
+
 console.log('\n=== 요약 ===');
 for (const r of results) console.log(`${r.ok ? '통과' : '실패'}  ${r.name}`);
 const failed = results.filter((r) => !r.ok).length;

@@ -32,18 +32,19 @@ export const watchModule: MainModule = {
       // 이미 라이브러리에 있는 파일(같은 경로)이면 넘어간다. 내용이 같은 파일은 openDocument가 같은 항목으로 묶는다.
       // 라이브러리에서 지운 문서는 "있는 것"으로 치지 않는다: 같은 이름으로 새로 받으면 다시 넣는다.
       if (db.get('SELECT 1 AS x FROM documents WHERE lower(path) = lower(?) AND deleted_at IS NULL', [path])) return;
-      const { doc } = await openDocument(db, path);
-      const ev: DownloadArrived = { docId: doc.id, path, fileName: basename(path) };
+      const { doc, alreadyIn } = await openDocument(db, path);
+      // 내용이 같은 문서가 이미 있으면 새로 넣지 않고 "이미 있음"으로 알린다 (열기는 기존 항목)
+      const ev: DownloadArrived = { docId: doc.id, path: alreadyIn?.path ?? path, fileName: basename(path), ...(alreadyIn ? { duplicate: true } : {}) };
       const win = getWindow();
       win?.webContents.send(Channels.downloadArrivedEvent, ev);
       // 앱이 뒤에 있으면 윈도우 알림도 (누르면 앱을 앞으로 가져와 연다)
       if (win && !win.isFocused() && Notification.isSupported()) {
-        const n = new Notification({ title: '논문이 도착했어요', body: `${ev.fileName}\n눌러서 바로 읽기` });
+        const n = new Notification({ title: ev.duplicate ? '이미 라이브러리에 있는 문서예요' : '논문이 도착했어요', body: `${ev.fileName}\n눌러서 바로 읽기` });
         n.on('click', () => {
           if (win.isMinimized()) win.restore();
           win.show();
           win.focus();
-          win.webContents.send(Channels.openPathEvent, path);
+          win.webContents.send(Channels.openPathEvent, ev.path);
         });
         n.show();
       }

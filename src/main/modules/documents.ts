@@ -1,8 +1,9 @@
 // 문서 모듈: PDF 파일 열기, 문서 목록 관리.
 import { dialog } from 'electron';
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { basename } from 'node:path';
+import { basename, resolve } from 'node:path';
 import { Channels, DocumentRecord, OpenedFile } from '../../shared/types';
 import type { Db } from '../db';
 import type { MainModule } from './types';
@@ -50,6 +51,15 @@ export async function openDocument(db: Db, path: string): Promise<OpenedFile> {
   const id = createHash('sha256').update(buf).digest('hex');
   const now = new Date().toISOString();
   const existing = db.get<DocRow>('SELECT * FROM documents WHERE id = ?', [id]);
+  // 내용이 똑같은 파일이 이미 라이브러리에 있고, 그 파일이 제자리에 그대로 있으면: 새로 저장하지 않고 기존 항목을 연다.
+  // (예전에는 항목의 위치를 새 파일로 바꿔 버려서, 다운로드 폴더에 다시 받은 사본이 논문 폴더의 원래 파일을 대신했다)
+  // 새로 연 파일은 지우거나 옮기지 않는다. 기존 파일이 없어졌으면(앱 밖에서 옮김) 새 위치로 고친다.
+  const samePlace = existing && resolve(existing.path).toLowerCase() === resolve(path).toLowerCase();
+  if (existing && !existing.deleted_at && !samePlace && existsSync(existing.path)) {
+    db.run('UPDATE documents SET last_opened_at = ? WHERE id = ?', [now, id]);
+    const row = db.get<DocRow>('SELECT * FROM documents WHERE id = ?', [id])!;
+    return { doc: toRecord(row), data: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength), alreadyIn: { path: existing.path } };
+  }
   if (existing) {
     db.run('UPDATE documents SET path = ?, file_name = ?, last_opened_at = ? WHERE id = ?', [
       path,

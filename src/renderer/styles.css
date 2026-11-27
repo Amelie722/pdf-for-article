@@ -791,3 +791,8 @@ form.not-paper .pd-grid, form.not-paper .pd-files, form.not-paper [data-act=refi
 .md-status.warn { color: #8a5a00; border-color: #f0d48a; background: #fff8e6; cursor: pointer; }
 .mini-tag.warn { background: #fff4d6; color: #8a5a00; }
 html[data-theme="dark"] .md-status.warn, html[data-theme="dark"] .mini-tag.warn { background: #3a2f12; color: #f2c768; border-color: #5c4a1a; }
+
+/* 같은 논문 중복 안내 (서지 창) */
+.pd-dup { margin: 0 0 10px; padding: 6px 10px; border-radius: 8px; background: #fff8e6; color: #8a5a00; font-size: 12.5px; }
+.pd-dup[hidden] { display: none; }
+html[data-theme="dark"] .pd-dup { background: #3a2f12; color: #f2c768; }

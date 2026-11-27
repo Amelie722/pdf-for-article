@@ -107,6 +107,8 @@ export const libraryModule: RendererModule = {
     let view: ViewMode = localStorage.getItem(VIEW_KEY) === 'cards' ? 'cards' : 'list';
     /** 학술지 등재 목록을 가져왔는지 (없으면 등재 칸·거르기를 숨긴다: 모든 논문에 '확인 필요'가 붙어 오류처럼 보였음) */
     let hasIndexLists = false;
+    /** 중복 의심: 문서 id → 묶음 번호 (같은 번호끼리 같은 논문 의심) */
+    let dupOf = new Map<string, number>();
 
     const isCollection = (id: string) => collections.some((c) => c.id === id);
     const collName = (id: string) => collections.find((c) => c.id === id)?.name ?? '';
@@ -150,6 +152,7 @@ export const libraryModule: RendererModule = {
       treeEl.innerHTML =
         `<li>${nodeHtml('all', '📚 전체', items.length)}</li>` +
         `<li>${nodeHtml('unfiled', '📄 미분류', items.filter((i) => !i.collectionIds.length).length)}</li>` +
+        (dupOf.size ? `<li>${nodeHtml('dups', '⚠ 중복 의심', dupOf.size, 'title="같은 논문으로 보이는 항목 (DOI 또는 제목·제1저자·연도가 같음)"')}</li>` : '') +
         branch(null).replace(/^<ul>|<\/ul>$/g, '');
     };
 
@@ -157,7 +160,7 @@ export const libraryModule: RendererModule = {
     const computeRows = () => {
       const q = searchEl.value.trim().toLowerCase();
       let rows = items
-        .filter((i) => node === 'all' || (node === 'unfiled' ? !i.collectionIds.length : i.collectionIds.includes(node)))
+        .filter((i) => node === 'all' || (node === 'unfiled' ? !i.collectionIds.length : node === 'dups' ? dupOf.has(i.doc.id) : i.collectionIds.includes(node)))
         .filter((i) => !papersOnlyEl.checked || i.paper?.isPaper)
         .filter((i) => !starredOnlyEl.checked || i.doc.starred)
         .filter((i) => !indexFilterEl.value || (!!i.paper?.isPaper && INDEX_GROUPS[indexFilterEl.value](i.paper.indexing)))
@@ -178,8 +181,12 @@ export const libraryModule: RendererModule = {
         if (va && !vb) return -1;
         return va.localeCompare(vb, 'ko', { numeric: true }) * dir;
       });
+      // 중복 의심 보기: 같은 논문으로 보이는 것끼리 붙여 둔다
+      if (node === 'dups') rows.sort((a, b) => (dupOf.get(a.item.doc.id) ?? 0) - (dupOf.get(b.item.doc.id) ?? 0));
       return rows;
     };
+    const dupTag = (id: string) =>
+      dupOf.has(id) ? '<span class="mini-tag warn" title="같은 논문으로 보이는 항목이 더 있습니다 (왼쪽 ⚠ 중복 의심)">중복 의심</span>' : '';
 
     const emptyText = () => (items.length ? '조건에 맞는 문서가 없습니다.' : '');
 
@@ -201,7 +208,7 @@ export const libraryModule: RendererModule = {
             <td class="status-cell">${statusHtml(r.item)}</td>
             <td>${escapeHtml(r.author)}</td>
             <td>${escapeHtml(r.year)}</td>
-            <td class="title">${tag}${escapeHtml(r.title)}${extrasHtml(r.item)}</td>
+            <td class="title">${tag}${escapeHtml(r.title)}${extrasHtml(r.item)}${dupTag(id)}</td>
             <td>${escapeHtml(r.journal)}</td>
             <td class="coll-cell">${collChipsHtml(r.item, 3)}</td>
             <td class="idx-cell idx-col">${indexHtml(r.item)}</td>
@@ -247,7 +254,7 @@ export const libraryModule: RendererModule = {
     const renderMain = () => {
       visible = computeRows();
       titleEl.textContent =
-        node === 'all' ? '전체' : node === 'unfiled' ? '미분류' : (collName(node) || '전체');
+        node === 'all' ? '전체' : node === 'unfiled' ? '미분류' : node === 'dups' ? '중복 의심' : (collName(node) || '전체');
       countEl.textContent = `${visible.length}개`;
       unlinkBtn.hidden = !(isCollection(node) && selected.size);
       deleteBtn.hidden = !selected.size;
@@ -278,13 +285,15 @@ export const libraryModule: RendererModule = {
 
     const reload = async () => {
       let lists: unknown[];
-      [items, collections, lists] = await Promise.all([api.listLibrary(), api.listCollections(), api.listJournalLists()]);
+      let groups: Awaited<ReturnType<typeof api.duplicateGroups>>;
+      [items, collections, lists, groups] = await Promise.all([api.listLibrary(), api.listCollections(), api.listJournalLists(), api.duplicateGroups()]);
+      dupOf = new Map(groups.flatMap((g, gi) => g.docIds.map((id) => [id, gi] as [string, number])));
       hasIndexLists = lists.length > 0;
       treeOrder = new Map();
       const walk = (parentId: string | null) =>
         collections.filter((c) => c.parentId === parentId).forEach((c) => (treeOrder.set(c.id, treeOrder.size), walk(c.id)));
       walk(null);
-      if (node !== 'all' && node !== 'unfiled' && !isCollection(node)) node = 'all';
+      if (node !== 'all' && node !== 'unfiled' && !(node === 'dups' && dupOf.size) && !isCollection(node)) node = 'all';
       const ids = new Set(items.map((i) => i.doc.id));
       selected = new Set([...selected].filter((id) => ids.has(id)));
       render();
@@ -572,6 +581,7 @@ export const libraryModule: RendererModule = {
           <ul class="submenu">${collItems || '<li class="disabled">컬렉션이 없습니다</li>'}
             <li class="sep"></li><li data-menu="new">＋ 새 컬렉션 만들어 넣기…</li></ul>
         </li>
+        ${node === 'dups' && ids.length >= 2 ? '<li data-menu="not-dup" title="서로 다른 논문이라고 표시합니다. 다시 중복으로 묻지 않습니다">다른 논문임 (중복 아님)</li>' : ''}
         ${isCollection(node) ? `<li data-menu="unlink">"${escapeHtml(collName(node))}"에서 빼기</li>` : ''}
         ${ids.length === 1 ? '<li class="sep"></li><li data-menu="reveal">파일 위치 보기</li>' : ''}
         <li class="sep"></li>
@@ -605,6 +615,10 @@ export const libraryModule: RendererModule = {
       else if (act === 'star') await toggleStar(ids, !items.filter((i) => ids.includes(i.doc.id)).every((i) => i.doc.starred));
       else if (act === 'unlink') await unlink();
       else if (act === 'delete') await deleteSelected();
+      else if (act === 'not-dup') {
+        await api.dismissDuplicate(ids);
+        await reload();
+      }
       else if (act === 'st-done') await setStatus(ids, 'done');
       else if (act === 'st-reading') await setStatus(ids, 'reading');
       else if (act === 'st-new') await setStatus(ids, '');

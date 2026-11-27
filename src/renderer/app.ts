@@ -1,5 +1,5 @@
 // 화면 시작점: 뷰어 생성, 모듈 연결, 파일 열기·확대·단축키 처리.
-import type { Api, DocumentRecord } from '../shared/types';
+import type { Api, DocumentRecord, DownloadArrived } from '../shared/types';
 import { Bus } from './bus';
 import { modules } from './modules';
 import type { RendererContext } from './modules/types';
@@ -68,7 +68,9 @@ function showView(view: 'home' | 'reader') {
 async function openPath(path: string): Promise<void> {
   if (current && current.path === path) return;
   const run = async () => {
-    const { doc, data } = await api.openPath(path);
+    const { doc, data, alreadyIn } = await api.openPath(path);
+    // 내용이 같은 파일이 이미 라이브러리에 있으면 기존 항목을 연다 (새 파일은 그대로 둔다)
+    if (alreadyIn) toast({ title: '이미 라이브러리에 있는 문서예요', text: `기존 항목을 열었어요. 위치: ${alreadyIn.path}\n새로 연 파일(${path})은 건드리지 않았어요.`, timeout: 9000 });
     if (current?.id === doc.id && viewer.pdf) {
       current = doc;
       return;
@@ -277,10 +279,28 @@ for (const v of [viewer, koViewer]) {
 
 // 끌어다 놓기
 document.addEventListener('dragover', (e) => e.preventDefault());
+// 여러 PDF를 한꺼번에 놓으면 첫 번째를 열고 나머지는 라이브러리에 넣는다. 이미 있던 문서는 알림 한 번으로 모아 알린다.
 document.addEventListener('drop', (e) => {
   e.preventDefault();
-  const file = e.dataTransfer?.files[0];
-  if (file && file.name.toLowerCase().endsWith('.pdf')) void openPath(api.getPathForFile(file)).catch(showError);
+  const paths = [...(e.dataTransfer?.files ?? [])].filter((f) => f.name.toLowerCase().endsWith('.pdf')).map((f) => api.getPathForFile(f));
+  if (!paths.length) return;
+  void openPath(paths[0]).catch(showError);
+  if (paths.length > 1)
+    void (async () => {
+      const dup: string[] = [];
+      let added = 0;
+      for (const p of paths.slice(1)) {
+        try {
+          const r = await api.openPath(p);
+          if (r.alreadyIn) dup.push(p.split(/[\\/]/).pop()!);
+          else added++;
+        } catch (err) {
+          console.warn('[drop] 넣지 못함', p, err);
+        }
+      }
+      bus.emit('library:changed', undefined);
+      toast({ title: `${added + 1}개를 라이브러리에 넣었어요`, text: dup.length ? `이미 있던 문서 ${dup.length}개는 새로 넣지 않았어요: ${dup.join(', ')}` : undefined, kind: 'ok', timeout: 9000 });
+    })();
 });
 
 // 다른 곳에서 PDF를 열었을 때 (이미 실행 중인 상태)
@@ -303,8 +323,26 @@ window.addEventListener('app:settings-changed', (e) => applyPrefs((e as CustomEv
 void api.getSettings().then(applyPrefs);
 
 // 다운로드 폴더에 새 PDF가 들어오면 라이브러리에 넣고 알려 준다
+// 이미 라이브러리에 있던 문서가 다시 내려받아지면, 짧은 사이에 들어온 것들을 모아 알림 한 번으로 알린다
+let dupArrived: DownloadArrived[] = [];
+let dupTimer: ReturnType<typeof setTimeout> | undefined;
 api.onDownloadArrived((e) => {
   bus.emit('library:changed', undefined);
+  if (e.duplicate) {
+    dupArrived.push(e);
+    clearTimeout(dupTimer);
+    dupTimer = setTimeout(() => {
+      const list = dupArrived;
+      dupArrived = [];
+      toast({
+        title: list.length > 1 ? `이미 라이브러리에 있는 문서 ${list.length}개가 다시 내려받아졌어요` : '이미 라이브러리에 있는 문서예요',
+        text: `새로 넣지 않았어요 (받은 파일은 그대로): ${list.map((x) => x.fileName).join(', ')}`,
+        actions: [{ label: '기존 항목 열기', primary: true, run: () => void openPath(list[0].path).catch(showError) }],
+        timeout: 15000,
+      });
+    }, 1500);
+    return;
+  }
   toast({
     title: '논문이 도착했어요',
     text: e.fileName,

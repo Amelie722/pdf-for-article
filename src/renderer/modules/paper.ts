@@ -2,7 +2,7 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { extractAbstract, formatAuthor, normalizePdfName, parseAuthor, shortAuthors, suggestFileName } from '../../shared/paper';
 import { INDEX_LABELS, type Author, type Collection, type CollectionSuggestion, type DocumentRecord, type IndexLabel, type PaperMeta, type PaperProbe, type PromptState } from '../../shared/types';
-import { appAlert, escapeHtml, showSheet } from '../ui';
+import { appAlert, appChoose, escapeHtml, showSheet, toast } from '../ui';
 import { largestText, rangeText } from '../pdftext';
 import type { RendererContext, RendererModule } from './types';
 
@@ -292,6 +292,16 @@ export const paperModule: RendererModule = {
         : `현재 파일: ${doc.path}`;
       f('isPaper').checked = cur?.isPaper ?? true;
       form.classList.toggle('not-paper', !f('isPaper').checked);
+      // 서지를 찾았으면 같은 논문이 이미 있는지 미리 알려 준다 (적용할 때 다시 묻는다)
+      const dupEl = dlg.querySelector<HTMLElement>('.pd-dup')!;
+      dupEl.hidden = true;
+      if (cur?.isPaper) {
+        const dups = await api.findDuplicates(doc.id).catch(() => []);
+        if (dups.length) {
+          dupEl.hidden = false;
+          dupEl.textContent = `⚠ 이미 라이브러리에 있는 논문일 수 있어요 (${dups[0].level === 'doi' ? 'DOI가 같음' : '제목·제1저자·연도가 같음'}): ${dups[0].title}${dups.length > 1 ? ` 외 ${dups.length - 1}개` : ''}`;
+        }
+      }
       fillForm({ doi: '', title: '', authors: [], year: null, journal: '', ...cur });
       const suggested = f('fileName').value;
       const alreadyNamed = suggested.toLowerCase() === doc.fileName.toLowerCase();
@@ -353,8 +363,55 @@ export const paperModule: RendererModule = {
       bus.emit('paper:changed', { docId: doc.id, paper });
     };
 
+    /**
+     * 같은 논문이 이미 있으면 고르게 한다. 계속 적용하려면 true.
+     * [기존 논문 열기]: 새 항목은 라이브러리에서만 빼고(파일은 그대로, 되돌리기 가능) 기존 항목을 연다.
+     */
+    const confirmNotDuplicate = async (doc: DocumentRecord, v: ReturnType<typeof readForm>): Promise<boolean> => {
+      const dups = await api.findDuplicates(doc.id, { doi: v.doi, title: v.title, authors: v.authors, year: v.year }).catch(() => []);
+      if (!dups.length) return true;
+      const d = dups[0];
+      const why = d.level === 'doi' ? 'DOI가 같습니다' : '제목·제1저자·연도가 같습니다';
+      const msg =
+        `이미 라이브러리에 있는 논문입니다 (${why}).\n\n` +
+        `· ${d.title}\n  위치: ${d.path}\n  하이라이트 ${d.annotationCount - d.noteCount}개 · 메모 ${d.noteCount}개` +
+        (dups.length > 1 ? `\n  (그 밖에 ${dups.length - 1}개 더)` : '') +
+        `\n\n방금 연 파일은 지우거나 옮기지 않습니다.`;
+      const pick = await appChoose(msg, {
+        title: '같은 논문이 있어요',
+        choices: [
+          { value: 'different', label: '다른 논문임' },
+          { value: 'keep', label: '그래도 따로 저장' },
+          { value: 'open', label: '기존 논문 열기', primary: true },
+        ],
+      });
+      if (pick === 'keep') return true;
+      if (pick === 'different') {
+        await api.dismissDuplicate([doc.id, ...dups.map((x) => x.docId)]);
+        return true;
+      }
+      if (pick !== 'open') return false; // 창을 닫음: 아무것도 바꾸지 않는다
+      await api.deleteDocuments([doc.id], { trashFiles: false });
+      bus.emit('library:changed', undefined);
+      await ctx.openPath(d.path).catch(() => void appAlert(d.path, '기존 논문 파일을 찾을 수 없습니다'));
+      toast({
+        title: '기존 논문을 열었어요',
+        text: '방금 연 파일은 라이브러리에 넣지 않았어요 (파일은 그대로).',
+        actions: [
+          {
+            label: '되돌리기',
+            run: () =>
+              void api.restoreDocuments([doc.id]).then(() => bus.emit('library:changed', undefined)),
+          },
+        ],
+        timeout: 12000,
+      });
+      return false;
+    };
+
     const apply = async (doc: DocumentRecord) => {
       const v = readForm();
+      if (v.isPaper && !(await confirmNotDuplicate(doc, v))) return;
       const idx = checkedIndex();
       const idxChanged = idx.join('|') !== idxOriginal;
       paper = await api.updatePaper(doc.id, { ...v, confirmed: true, promptState: 'done', ...(idxChanged ? { indexing: idx, indexMode: 'manual' as const } : {}) });

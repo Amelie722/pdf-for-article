@@ -158,6 +158,12 @@ const MIGRATIONS: string[] = [
      error TEXT NOT NULL DEFAULT '',
      updated_at TEXT NOT NULL
    );`,
+  // v12: "다른 논문임"으로 표시한 쌍 (a < b). 중복 의심에서 뺀다
+  `CREATE TABLE duplicate_dismissed (
+     a TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+     b TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+     PRIMARY KEY (a, b)
+   );`,
 ];
 
 export class Db {

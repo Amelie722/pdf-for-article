@@ -65,6 +65,28 @@ export interface AnnotationWithDoc extends Annotation {
 export interface OpenedFile {
   doc: DocumentRecord;
   data: Uint8Array;
+  /**
+   * 내용이 똑같은 파일이 이미 라이브러리에 다른 위치로 있었음 (새로 저장하지 않고 기존 항목을 연다).
+   * path: 기존 항목의 파일 위치 (새로 연 파일은 그대로 둔다)
+   */
+  alreadyIn?: { path: string };
+}
+
+/** 이미 라이브러리에 있는 같은 논문 후보 */
+export interface DuplicateMatch {
+  docId: string;
+  title: string;
+  path: string;
+  annotationCount: number;
+  noteCount: number;
+  /** doi: DOI가 같음, title: 정규화한 제목·제1저자·연도가 같음 */
+  level: 'doi' | 'title';
+}
+
+/** 라이브러리 안의 중복 의심 묶음 */
+export interface DuplicateGroup {
+  level: 'doi' | 'title';
+  docIds: string[];
 }
 
 // ---- 논문 (2단계) ----
@@ -207,8 +229,11 @@ export const HIGHLIGHT_COLORS: Array<{ color: string; label: string }> = [
 /** 지켜보는 폴더에 새 PDF가 들어옴 */
 export interface DownloadArrived {
   docId: string;
+  /** 열 파일 (이미 있던 문서면 기존 항목의 위치) */
   path: string;
   fileName: string;
+  /** 내용이 같은 문서가 이미 라이브러리에 있었음 (새로 넣지 않음) */
+  duplicate?: boolean;
 }
 
 // ---- Claude 질문 ----
@@ -338,7 +363,15 @@ export interface Api {
   deleteDocuments(docIds: string[], opts: { trashFiles: boolean }): Promise<DeleteResult>;
   restoreDocuments(docIds: string[]): Promise<void>;
 
-  // 논문 → Markdown (쪽·절을 살린 글 파일. 여러 논문 비교용 재료)
+  // 같은 논문 중복
+  /** 이 문서와 같은 논문으로 보이는 기존 항목 (bib을 주면 저장 전 서지로 판단) */
+  findDuplicates(docId: string, bib?: { doi: string; title: string; authors: Author[]; year: number | null }): Promise<DuplicateMatch[]>;
+  /** 라이브러리 안의 중복 의심 묶음 ("다른 논문임"으로 표시한 쌍은 빼고) */
+  duplicateGroups(): Promise<DuplicateGroup[]>;
+  /** 서로 다른 논문이라고 표시 (다시 중복으로 묻지 않음) */
+  dismissDuplicate(docIds: string[]): Promise<void>;
+
+  // 문서 → Markdown (쪽·절을 살린 글 파일. 여러 논문 비교용 재료)
   /** MD를 (다시) 만들어야 하는 논문 */
   markdownPending(): Promise<string[]>;
   /** 변환할 PDF 내용과 서지 */
@@ -441,6 +474,9 @@ export const Channels = {
   revealDocument: 'library:reveal',
   deleteDocuments: 'library:delete-documents',
   restoreDocuments: 'library:restore-documents',
+  findDuplicates: 'duplicates:find',
+  duplicateGroups: 'duplicates:groups',
+  dismissDuplicate: 'duplicates:dismiss',
   markdownPending: 'markdown:pending',
   markdownSource: 'markdown:source',
   saveMarkdown: 'markdown:save',

@@ -205,6 +205,22 @@ export function appConfirm(message: string, opts: { title?: string; ok?: string;
   return appDialog({ title: opts.title ?? '확인', message, ok: opts.ok ?? '확인', cancel: '취소', danger: opts.danger }).then((r) => r.ok);
 }
 
+/** 버튼 여러 개 중 하나를 고르는 창. 고른 버튼의 value, Esc로 닫으면 null. 첫 번째 primary 버튼에 처음 초점이 간다 */
+export function appChoose(message: string, opts: { title: string; choices: Array<{ value: string; label: string; primary?: boolean }> }): Promise<string | null> {
+  let dlg = document.getElementById('app-dialog') as HTMLDialogElement | null;
+  if (!dlg) {
+    dlg = el('dialog', { id: 'app-dialog' });
+    document.body.appendChild(dlg);
+  }
+  dlg.innerHTML = `<form method="dialog"><h3>${escapeHtml(opts.title)}</h3><p class="app-dialog-msg">${escapeHtml(message)}</p>
+    <menu>${opts.choices.map((c) => `<button value="${escapeHtml(c.value)}" class="${c.primary ? 'primary' : ''}">${escapeHtml(c.label)}</button>`).join('')}</menu></form>`;
+  const d = dlg;
+  d.returnValue = '';
+  d.showModal();
+  (d.querySelector<HTMLButtonElement>('button.primary') ?? d.querySelector('button'))?.focus();
+  return new Promise((resolve) => d.addEventListener('close', () => resolve(d.returnValue || null), { once: true }));
+}
+
 /** 체크 상자 하나가 붙은 확인 창. 취소하면 null, 확인하면 체크 여부 */
 export function appConfirmCheck(
   message: string,
