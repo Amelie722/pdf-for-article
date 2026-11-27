@@ -256,14 +256,37 @@ function uniquePath(target: string, current: string): string {
   }
 }
 
-/** 파일을 옮긴다. 다른 드라이브면 복사 후 원본 삭제 */
+/** Windows에서 다른 프로그램(PDF 뷰어·브라우저·백신 검사 등)이 파일을 열고 있으면 이름 변경·이동이 막힌다 */
+const LOCKED = new Set(['EBUSY', 'EPERM', 'EACCES']);
+/** 화면이 알아보는 표시 (renderer paper 모듈이 [다시 시도] 안내를 띄운다) */
+export const FILE_BUSY = '[파일 사용 중]';
+
+/** 잠깐 잠긴 경우(백신 검사·내려받기 마무리)를 위해 몇 번 기다렸다 다시 해 본다. 계속 잠겨 있으면 알기 쉬운 오류로 */
+async function whenUnlocked<T>(path: string, fn: () => Promise<T>): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (err: any) {
+      if (!LOCKED.has(err?.code)) throw err;
+      if (i >= 4) throw new Error(`${FILE_BUSY} 다른 프로그램(알PDF·Acrobat·브라우저 등)이 이 PDF를 열고 있어 파일 이름을 바꾸거나 옮길 수 없습니다: ${basename(path)}`);
+      await new Promise((r) => setTimeout(r, 400 * (i + 1)));
+    }
+  }
+}
+
+/** 파일을 옮긴다. 다른 드라이브면 복사 후 원본 삭제 (원본을 못 지우면 복사본을 치우고 실패로: 사본이 남지 않게) */
 async function moveFile(from: string, to: string): Promise<void> {
   try {
-    await rename(from, to);
+    await whenUnlocked(from, () => rename(from, to));
   } catch (err: any) {
     if (err?.code !== 'EXDEV') throw err;
     await copyFile(from, to);
-    await unlink(from);
+    try {
+      await whenUnlocked(from, () => unlink(from));
+    } catch (e) {
+      await unlink(to).catch(() => undefined);
+      throw e;
+    }
   }
 }
 
@@ -383,7 +406,7 @@ export const paperModule: MainModule = {
       if (!samePath(wanted, doc.path) && (await hasSameContent(wanted, docId))) return updateDocPath(db, docId, wanted);
       const target = uniquePath(wanted, doc.path);
       if (target === doc.path) return doc;
-      await rename(doc.path, target);
+      await whenUnlocked(doc.path, () => rename(doc.path, target));
       return updateDocPath(db, docId, target);
     });
 

@@ -96,6 +96,10 @@ results.push(run('논문 MD 만들기', 'markdown-test.js', [project, join(work,
 mkdirSync(join(work, 'dup'), { recursive: true });
 results.push(run('같은 논문 중복', 'duplicate-test.js', [project, join(work, 'dup'), fixtures]));
 
+// 13) 다른 프로그램이 연 파일 이름 바꾸기 (Windows 파일 잠금)
+mkdirSync(join(work, 'lock'), { recursive: true });
+results.push(run('다른 프로그램이 연 파일', 'lock-test.js', [project, join(work, 'lock'), fixtures]));
+
 console.log('\n=== 요약 ===');
 for (const r of results) console.log(`${r.ok ? '통과' : '실패'}  ${r.name}`);
 const failed = results.filter((r) => !r.ok).length;

@@ -422,13 +422,26 @@ export const paperModule: RendererModule = {
         bus.emit('library:changed', undefined);
         return;
       }
-      if (f('doRename').checked) {
-        const name = normalizePdfName(f('fileName').value);
-        if (name.toLowerCase() !== updated.fileName.toLowerCase()) updated = await api.renameDocument(doc.id, name);
-      }
-      if (f('doMove').checked && !f('doMove').disabled) {
-        const moved = await api.moveToPaperFolder(doc.id);
-        if (moved) updated = moved;
+      const name = f('doRename').checked ? normalizePdfName(f('fileName').value) : '';
+      const move = f('doMove').checked && !f('doMove').disabled;
+      // 파일 정리 (이름 바꾸기 → 논문 폴더로). 다른 프로그램이 파일을 열고 있으면 서지는 저장된 채로 [다시 시도]를 고르게 한다
+      for (;;) {
+        try {
+          if (name && name.toLowerCase() !== updated.fileName.toLowerCase()) updated = await api.renameDocument(doc.id, name);
+          if (move) {
+            const moved = await api.moveToPaperFolder(doc.id);
+            if (moved) updated = moved;
+          }
+          break;
+        } catch (err) {
+          const msg = err instanceof Error ? err.message : String(err);
+          if (!msg.includes('[파일 사용 중]')) throw err;
+          const pick = await appChoose(
+            `${msg.slice(msg.indexOf('[파일 사용 중]') + '[파일 사용 중]'.length).trim()}\n\n서지 정보는 저장했습니다. 그 프로그램에서 이 파일을 닫은 뒤 [다시 시도]를 누르세요.\n(나중에 위쪽 논문 칩(Ctrl+I)에서 다시 [적용]해도 됩니다)`,
+            { title: '파일을 다른 프로그램이 쓰고 있어요', choices: [{ value: 'later', label: '나중에' }, { value: 'retry', label: '다시 시도', primary: true }] },
+          );
+          if (pick !== 'retry') break;
+        }
       }
       if (updated !== doc) bus.emit('document:updated', { doc: updated });
       bus.emit('library:changed', undefined);
