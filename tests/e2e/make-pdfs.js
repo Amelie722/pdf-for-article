@@ -176,7 +176,57 @@ async function tables() {
   fs.writeFileSync(path.join(out, 'tables.pdf'), await doc.save());
 }
 
+// 한국 학술지 논문: 첫 쪽에 한글 제목·한글 저자 줄·DOI (서지 기관은 영문 제목·로마자 저자만 줌)
+async function koreanJournal() {
+  const doc = await PDFDocument.create();
+  doc.registerFontkit(fontkit);
+  const font = await doc.embedFont(fs.readFileSync('C:/Windows/Fonts/malgun.ttf'), { subset: true });
+  for (let i = 1; i <= 4; i++) {
+    const p = doc.addPage([595, 842]);
+    let y = 780;
+    const line = (t, size = 10) => {
+      p.drawText(t, { x: 60, y, size, font });
+      y -= size + 8;
+    };
+    if (i === 1) {
+      line('THE JOURNAL OF KOREAN ASSOCIATION OF COMPUTER EDUCATION  Volume 29, Issue 4, 2026  DOI: 10.32431/kace.2026.29.4.002', 7);
+      line('생성형 AI 기반 학생평가 플랫폼 연구', 18);
+      line('신상윤 * ․ 강신천 **', 11);
+      line('요약', 12);
+    }
+    for (let k = 0; k < 16; k++) line(`본 연구는 생성형 AI 기반 학생평가 플랫폼을 개발하고 그 효과를 살펴보았다. (${i}쪽 ${k + 1}줄)`);
+    if (i === 4) line('참고문헌', 12);
+  }
+  fs.writeFileSync(path.join(out, 'kace.pdf'), await doc.save());
+}
+
+// DOI 없는 새 논문: 제목 낱말이 겹치는 남의 책("Too Smart for our Own Good")을 서지로 쓰면 안 된다
+async function lookalike() {
+  const doc = await PDFDocument.create();
+  doc.setTitle('');
+  const font = await doc.embedFont(StandardFonts.TimesRoman);
+  for (let i = 1; i <= 4; i++) {
+    const p = doc.addPage([595, 842]);
+    let y = 780;
+    const line = (t, size = 10) => {
+      p.drawText(t, { x: 60, y, size, font });
+      y -= size + 8;
+    };
+    if (i === 1) {
+      line('Too Smart for Its Own Good? Cognitive Fidelity and', 16);
+      line('Competence Leakage in LLM Simulations of Young Learners', 16);
+      line('Zhen Xu, Columbia University', 11);
+      line('Abstract', 12);
+    }
+    for (let k = 0; k < 18; k++) line(`LLM-based learner simulators are used in our own education research to keep good fidelity. (${i}-${k + 1})`);
+    if (i === 4) line('References', 12);
+  }
+  fs.writeFileSync(path.join(out, 'lookalike.pdf'), await doc.save());
+}
+
 (async () => {
+  await koreanJournal();
+  await lookalike();
   await tables();
   await dense();
   await noDoi();

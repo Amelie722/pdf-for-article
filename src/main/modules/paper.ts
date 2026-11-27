@@ -3,7 +3,7 @@ import { BrowserWindow, dialog } from 'electron';
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, rename, unlink } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
-import { cleanTitle, detectPaper, findIssn, findOwnDoi, guessYear, normalizePdfName, parseAuthorList, titleMatchesText } from '../../shared/paper';
+import { cleanTitle, detectPaper, findIssn, findOwnDoi, guessYear, isKoreanText, koreanAuthorsFromText, normalizePdfName, parseAuthor, parseAuthorList, titleMatchesText } from '../../shared/paper';
 import { Author, Channels, DocumentRecord, PaperMeta, PaperPatch, PaperProbe, PromptState } from '../../shared/types';
 import type { Db } from '../db';
 import { fetchDoaj, lookupIndexing } from '../journal-index';
@@ -94,9 +94,15 @@ const stripTags = (s: string) => s.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').
 
 const CROSSREF_HEADERS = { 'User-Agent': 'PaperReader (desktop PDF reader)' };
 
-/** Crossref 응답 한 건을 서지로 */
-function fromCrossref(msg: any, doi = ''): Partial<PaperMeta> {
-  const authors: Author[] = (msg.author ?? [])
+/** 찾은 서지 + 원어 제목 (한국 논문은 Crossref에 영문 제목과 함께 한글 원제가 있기도 하다) */
+type Found = Partial<PaperMeta> & { originalTitle?: string };
+
+/** Crossref(또는 doi.org의 CSL-JSON) 응답 한 건을 서지로 */
+function fromCrossref(msg: any, doi = '', source: PaperMeta['source'] = 'crossref'): Found {
+  const people = (msg.author ?? []).filter((a: any) => a.family || a.given);
+  // 이름만 있는 항목(기관 이름 등)은 사람 저자가 있으면 뺀다 (예: "국립공주대학교")
+  const list = people.length ? people : (msg.author ?? []);
+  const authors: Author[] = list
     .map((a: any) => ({ family: String(a.family ?? a.name ?? '').trim(), given: String(a.given ?? '').trim() }))
     .filter((a: Author) => a.family);
   const dateParts = msg.issued?.['date-parts'] ?? msg['published-print']?.['date-parts'] ?? msg['published-online']?.['date-parts'];
@@ -107,9 +113,68 @@ function fromCrossref(msg: any, doi = ''): Partial<PaperMeta> {
     authors,
     year,
     journal: stripTags(String(msg['container-title']?.[0] ?? '')),
-    issn: Array.isArray(msg.ISSN) ? msg.ISSN.map(String) : [],
-    source: 'crossref',
+    issn: Array.isArray(msg.ISSN) ? msg.ISSN.map(String) : typeof msg.ISSN === 'string' ? [msg.ISSN] : [],
+    source,
+    originalTitle: stripTags(String((Array.isArray(msg['original-title']) ? msg['original-title'][0] : msg['original-title']) ?? '')),
   };
+}
+
+/**
+ * DOI로 서지 가져오기: Crossref → 없으면 doi.org에 직접 묻는다(CSL-JSON).
+ * doi.org는 DOI를 등록한 기관(KISTI·DataCite 등)에 대신 물어 주므로, Crossref에 없는 한국 학술지·arXiv DOI도 찾을 수 있다.
+ */
+export async function lookupDoiAny(doi: string): Promise<Found | null> {
+  if (!doi) return null;
+  const c = await lookupCrossref(doi);
+  if (c?.title) return c;
+  try {
+    const res = await fetch(`https://doi.org/${encodeURI(doi)}`, {
+      headers: { Accept: 'application/vnd.citationstyles.csl+json', 'User-Agent': CROSSREF_HEADERS['User-Agent'] },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!res.ok) return null;
+    const m = (await res.json()) as any;
+    return fromCrossref({ ...m, title: [m.title], 'container-title': [m['container-title'] ?? ''] }, doi);
+  } catch (err) {
+    console.warn('[paper] doi.org 조회 실패', err);
+    return null;
+  }
+}
+
+/** OpenAlex 검색: DOI가 없는 논문(학회 발표·arXiv 등)도 제목으로 찾는다. 열쇠(API 키) 없이 쓸 수 있다. */
+async function searchOpenAlex(query: string): Promise<Found[]> {
+  // 제목 안에서만 찾는다 (전체 검색은 낱말이 겹치는 엉뚱한 글이 많이 나옴)
+  const q = new URLSearchParams({ filter: `title.search:${query.slice(0, 250).replace(/[,:|]/g, ' ')}`, per_page: '5', select: 'display_name,doi,publication_year,authorships,primary_location' });
+  try {
+    const res = await fetch(`https://api.openalex.org/works?${q}`, { headers: CROSSREF_HEADERS, signal: AbortSignal.timeout(12000) });
+    if (!res.ok) return [];
+    const items = ((await res.json()) as { results?: any[] }).results ?? [];
+    return items.map((w) => ({
+      doi: String(w.doi ?? '').replace(/^https?:\/\/doi\.org\//i, ''),
+      title: String(w.display_name ?? ''),
+      authors: (w.authorships ?? []).map((a: any) => parseAuthor(String(a.author?.display_name ?? ''))).filter((a: Author | null): a is Author => !!a),
+      year: Number(w.publication_year) || null,
+      journal: String(w.primary_location?.source?.display_name ?? ''),
+      issn: (w.primary_location?.source?.issn ?? []).map(String),
+      source: 'crossref' as const,
+    }));
+  } catch (err) {
+    console.warn('[paper] OpenAlex 검색 실패', err);
+    return [];
+  }
+}
+
+/** 한국어 논문이면 한글 제목·한글 저자를 쓴다 (서지 기관은 영문·로마자만 주는 경우가 많다) */
+function preferKorean(found: Found, probe: PaperProbe, pdfTitle: string): Found {
+  if (!isKoreanText(probe.headText)) return found;
+  const out: Found = { ...found };
+  const hangul = (s?: string) => !!s && /[가-힣]/.test(s);
+  if (hangul(found.originalTitle)) out.title = found.originalTitle;
+  else if (hangul(pdfTitle)) out.title = pdfTitle;
+  const ko = koreanAuthorsFromText(probe.headText);
+  if (ko.length && (!found.authors?.length || ko.length >= Math.min(found.authors.length, 2))) out.authors = ko;
+  return out;
 }
 
 /** Crossref에서 DOI의 서지를 가져온다. 인터넷이 안 되거나 없는 DOI면 null */
@@ -150,19 +215,31 @@ async function searchCrossref(query: string, issn?: string): Promise<Partial<Pap
  */
 export async function findBibliography(probe: PaperProbe, doi: string, titleGuess: string): Promise<Partial<PaperMeta> | null> {
   const front = probe.headText.slice(0, 12000);
+  const whole = front + '\n' + probe.tailText;
+  // 받아 온 서지가 이 PDF의 것인지: 제목(또는 한글 원제)이 PDF에 있어야 한다. 한글 논문은 영문 제목이 끝쪽 영문 초록에만 있기도 하다.
+  const fits = (f: Found | null | undefined): boolean =>
+    !!f?.title && (titleMatchesText(f.title, whole) || (!!f.originalTitle && titleMatchesText(f.originalTitle, whole)));
+  const done = (f: Found) => {
+    const out = preferKorean(f, probe, titleGuess);
+    delete out.originalTitle;
+    return out;
+  };
   if (doi) {
-    const found = await lookupCrossref(doi);
-    // 한글 논문은 영문 제목이 끝쪽(영문 초록)에만 있기도 해서 끝쪽까지 본다
-    if (found?.title && titleMatchesText(found.title, front + '\n' + probe.tailText)) return found;
+    const found: Found | null = await lookupDoiAny(doi);
+    if (found && fits(found)) return done(found);
+    // 제목을 PDF 글자에서 못 찾았어도(제목이 그림인 PDF, 영문 제목이 없는 한국 논문 등)
+    // 첫머리에 "DOI: …"로 적힌 이 논문 자신의 DOI면 믿는다 (참고문헌 속 DOI가 아님)
+    const labeledEarly = new RegExp(`(doi\\s*[:：]?\\s*|doi\\.org/)${doi.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i').test(front.slice(0, 6000));
+    if (found?.title && labeledEarly) return done(found);
   }
   const query = titleGuess || front.slice(0, 300);
   if (!query.trim()) return null;
   const issns = findIssn(front);
   for (const issn of issns.length ? [issns[0], undefined] : [undefined]) {
-    for (const cand of await searchCrossref(query, issn)) {
-      if (cand.title && titleMatchesText(cand.title, front)) return cand;
-    }
+    for (const cand of await searchCrossref(query, issn)) if (fits(cand)) return done(cand);
   }
+  // Crossref에 없으면 OpenAlex에서 (학회 발표·arXiv 등)
+  for (const cand of await searchOpenAlex(query)) if (fits(cand)) return done(cand);
   return null;
 }
 
@@ -249,6 +326,11 @@ export const paperModule: MainModule = {
       if (meta.isPaper) {
         const found = await findBibliography(probe, d.doi, meta.title);
         if (found) meta = { ...meta, ...found, title: found.title || meta.title, authors: found.authors?.length ? found.authors : meta.authors };
+        else if (isKoreanText(probe.headText)) {
+          // 서지를 못 찾은 한국 논문: PDF에 적힌 한글 저자라도 쓴다
+          const ko = koreanAuthorsFromText(probe.headText);
+          if (ko.length) meta = { ...meta, authors: ko };
+        }
       }
       const saved = savePaper(db, meta);
       if (saved.isPaper && saved.issn.length) void checkDoaj(docId, saved.issn);
@@ -281,7 +363,18 @@ export const paperModule: MainModule = {
       return saved;
     });
 
-    handle(Channels.lookupDoi, (_e, doi: string) => lookupCrossref(doi.trim()));
+    handle(Channels.lookupDoi, async (_e, doi: string) => {
+      const f = await lookupDoiAny(doi.trim());
+      if (f) delete f.originalTitle;
+      return f;
+    });
+    // 서지 창의 '자동으로 다시 찾기': 저장하지 않고 찾은 결과만 돌려준다 (사용자가 보고 적용)
+    handle(Channels.refindPaper, async (_e, docId: string, probe: PaperProbe) => {
+      const d = detectPaper(probe);
+      const cur = getPaper(db, docId);
+      const titleGuess = cleanTitle(probe.info.title) || cleanTitle(probe.largestText) || cur?.title || '';
+      return findBibliography(probe, d.doi || cur?.doi || '', titleGuess);
+    });
 
     handle(Channels.renameDocument, async (_e, docId: string, fileName: string) => {
       const doc = getDocument(db, docId);

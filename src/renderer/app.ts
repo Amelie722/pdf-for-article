@@ -150,7 +150,7 @@ pageInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') {
     const v = currentActive();
     const n = Math.min(Math.max(1, parseInt(pageInput.value, 10) || 1), v.pages.length || 1);
-    v.scrollTo(n);
+    v.scrollTo(n, 0, false);
     pageInput.blur();
   } else if (e.key === 'Escape') {
     pageInput.blur();

@@ -246,11 +246,20 @@ export const paperModule: RendererModule = {
     dlg.querySelector('[data-act=lookup]')!.addEventListener('click', async () => {
       const doi = f('doi').value.trim();
       if (!doi) return void (statusEl.textContent = 'DOI를 먼저 입력하세요.');
-      statusEl.textContent = 'Crossref에서 찾는 중…';
+      statusEl.textContent = '서지를 찾는 중…';
       const found = await api.lookupDoi(doi);
       if (!found) return void (statusEl.textContent = '찾지 못했습니다. DOI가 맞는지, 인터넷이 되는지 확인하세요.');
       fillForm(found);
       statusEl.textContent = '서지를 가져왔습니다.';
+    });
+    dlg.querySelector('[data-act=refind]')!.addEventListener('click', async () => {
+      const doc = ctx.currentDoc();
+      if (!doc || !curPdf) return;
+      statusEl.textContent = 'PDF를 다시 읽고 서지를 찾는 중…';
+      const found = await api.refindPaper(doc.id, await probe(curPdf));
+      if (!found) return void (statusEl.textContent = '찾지 못했습니다. 직접 고치거나 DOI를 넣어 보세요.');
+      fillForm(found);
+      statusEl.textContent = '새로 찾은 서지를 채웠습니다. 맞으면 [적용]을 누르세요.';
     });
 
     dlg.addEventListener('close', async () => {

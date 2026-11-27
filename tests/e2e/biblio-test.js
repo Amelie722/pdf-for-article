@@ -63,8 +63,11 @@ const check = (n, ok, d = '') => (results.push(ok), console.log(ok ? 'PASS' : 'F
   await win.click('#page-input');
   await win.keyboard.type('4');
   await win.keyboard.press('Enter');
-  await win.waitForTimeout(1200);
-  const now = await win.inputValue('#page-input');
+  let now = '';
+  for (let k = 0; k < 15 && now !== '4'; k++) {
+    await win.waitForTimeout(200);
+    now = await win.inputValue('#page-input');
+  }
   check('쪽 번호: 숫자 넣고 Enter로 이동', now === '4', now);
 
   await app.close();

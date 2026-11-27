@@ -182,7 +182,7 @@
       <label class="check"><input type="checkbox" name="isPaper"> 이 문서는 논문입니다 (논문 모드)</label>
       <div class="pd-grid">
         <label>DOI</label>
-        <div class="row"><input name="doi" placeholder="10.xxxx/xxxx"><button type="button" data-act="lookup" title="Crossref에서 서지 가져오기">DOI로 가져오기</button></div>
+        <div class="row"><input name="doi" placeholder="10.xxxx/xxxx"><button type="button" data-act="lookup" title="이 DOI의 서지를 가져오기 (Crossref·DOI 등록 기관)">DOI로 가져오기</button></div>
         <label>제목</label>
         <input name="title">
         <label>저자</label>
@@ -202,6 +202,7 @@
         <small class="pd-folder"></small>
       </fieldset>
       <p class="pd-status"></p>
+      <button type="button" class="link-btn" data-act="refind" title="PDF를 다시 읽고 DOI 등록 기관·Crossref·OpenAlex에서 처음부터 찾습니다 (적용을 눌러야 저장)">↻ 서지를 처음부터 다시 찾기</button>
       <menu>
         <span class="spacer"></span>
         <button value="later" formnovalidate>나중에</button>

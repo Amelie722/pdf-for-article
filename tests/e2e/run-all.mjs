@@ -58,6 +58,9 @@ mkdirSync(join(work, 'bib'), { recursive: true });
 const bibPdf = join(work, 'bib', 'ijaseit.pdf');
 copyFileSync(join(fixtures, 'ijaseit.pdf'), bibPdf);
 results.push(run('서지 찾기 (DOI 없는 논문)', 'biblio-test.js', [project, join(work, 'bib', 'data'), bibPdf]));
+mkdirSync(join(work, 'bib2'), { recursive: true });
+for (const f of ['kace.pdf', 'lookalike.pdf']) copyFileSync(join(fixtures, f), join(work, 'bib2', f));
+results.push(run('서지 찾기 2 (한국 논문·비슷한 제목)', 'biblio2-test.js', [project, join(work, 'bib2', 'data'), join(work, 'bib2', 'kace.pdf'), join(work, 'bib2', 'lookalike.pdf')]));
 
 // 7) 문서 닫기: 글자 조각이 많은 번역본을 연 채 라이브러리로 가기·다시 열기
 mkdirSync(join(work, 'cl'), { recursive: true });

@@ -23,23 +23,38 @@ export function findOwnDoi(text: string): string {
 }
 
 const compact = (s: string) => s.toLowerCase().replace(/[^a-z0-9가-힣]+/g, '');
-const STOP = new Set(['the', 'and', 'for', 'from', 'with', 'into', 'over', 'under', 'between', 'about', 'using', 'based', 'its', 'their', 'this', 'that', 'here', 'there', 'how', 'what', 'why', 'via', 'are', 'was', 'were', 'not']);
-const words = (s: string) => s.toLowerCase().split(/[^a-z0-9가-힣]+/).filter((w) => (/[가-힣]/.test(w) ? w.length >= 2 : w.length >= 3) && !STOP.has(w));
 
 /**
- * 서지의 제목이 PDF 앞부분 글자에 실제로 있는지. Crossref가 엉뚱한 논문을 돌려줬는지 가리는 데 쓴다.
- * - 줄바꿈·띄어쓰기·문장부호 차이를 무시하고 통째로 들어 있으면 맞음
- * - 긴 제목(핵심 낱말 5개 이상)은 핵심 낱말의 85% 이상이 있으면 맞음 (하이픈 나눔 등 대비)
- * - 짧은 제목은 낱말이 흔해서 우연히 겹치기 쉬우므로 통째로 있어야 맞음
+ * 서지의 제목이 PDF 글자에 실제로 있는지. 엉뚱한 논문의 서지를 쓰지 않기 위한 확인.
+ * 띄어쓰기·줄바꿈·문장부호를 무시하고 제목이 통째로 있어야 맞음. 다만 줄 끝 하이픈이나 글자 깨짐에 대비해,
+ * 긴 제목(20자 이상)은 제목을 네 토막으로 나눠 네 토막이 모두 순서대로 가까이(제목 길이의 1.5배 안) 있으면 맞음.
+ * (예전에는 낱말이 85% 있으면 맞다고 봐서, "Too Smart for our Own Good" 같은 남의 책이 낱말만 겹쳐 맞는 것으로 나왔다)
  */
 export function titleMatchesText(title: string, text: string): boolean {
   const t = compact(title);
   if (t.length < 4) return false;
-  if (compact(text).includes(t)) return true;
-  const tw = words(title);
-  if (tw.length < 5) return false;
-  const have = new Set(words(text));
-  return tw.filter((w) => have.has(w)).length / tw.length >= 0.85;
+  const body = compact(text);
+  if (body.includes(t)) return true;
+  if (t.length < 20) return false;
+  const n = 4;
+  const size = Math.ceil(t.length / n);
+  const parts = Array.from({ length: n }, (_, i) => t.slice(i * size, (i + 1) * size)).filter((x) => x.length >= 4);
+  let from = body.indexOf(parts[0]);
+  while (from >= 0) {
+    let pos = from + parts[0].length;
+    let ok = true;
+    for (const part of parts.slice(1)) {
+      const at = body.indexOf(part, pos);
+      if (at < 0 || at - from > t.length * 1.5) {
+        ok = false;
+        break;
+      }
+      pos = at + part.length;
+    }
+    if (ok) return true;
+    from = body.indexOf(parts[0], from + 1);
+  }
+  return false;
 }
 
 /** 본문에 적힌 ISSN (예: "ISSN: 2088-5334") */
@@ -59,6 +74,42 @@ export function extractAbstract(head: string): { abstract: string; keywords: str
   }
   if (abstract.replace(/\s/g, '').length < 80) abstract = head.slice(0, 2000);
   return { abstract: abstract.replace(/\s+/g, ' ').trim().slice(0, 2500), keywords: (kw?.[1] ?? '').trim() };
+}
+
+/** 한국어 논문인지 (앞부분 글자 가운데 한글 비율) */
+export function isKoreanText(text: string): boolean {
+  const t = text.slice(0, 5000);
+  const ko = (t.match(/[가-힣]/g) ?? []).length;
+  const en = (t.match(/[A-Za-z]/g) ?? []).length;
+  return ko > 200 && ko > en * 0.5;
+}
+
+const NOT_NAMES = new Set(['요약', '초록', '서론', '목차', '결론', '키워드', '주제어', '국문', '영문', '연구', '논문', '교수', '학생', '저자', '교신', '본문', '부록', '참고', '문헌']);
+
+/**
+ * 첫 쪽에서 한글 저자 이름 줄을 찾는다. 예: "오수연 * ․ 임다미 * ․ 이가영 ** ․ 이효진 ***" → 4명.
+ * Crossref 등은 한국 논문 저자를 영문(로마자)으로만 주는 경우가 많아, 한국어 논문은 PDF에 적힌 한글 이름을 쓴다.
+ */
+export function koreanAuthorsFromText(head: string): Author[] {
+  const lines = head.split('\n').slice(0, 90);
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line || line.length > 70) continue;
+    const marked = /[*†‡§¶∗⁎¹²³⁴⁵⁶⁷⁸⁹]|\d\)/.test(line);
+    const tokens = line
+      .replace(/[*†‡§¶∗⁎¹²³⁴⁵⁶⁷⁸⁹⁰()\d]/g, ' ')
+      // 구분 기호 중 글꼴에 없는 것은 PDF에서 깨진 글자(\0, � 등)로 나오기도 해서 그것도 구분 기호로 본다
+      .split(/[\s,·․ㆍ・･‧∙•、;/\u0000-\u001f�]+/)
+      .filter(Boolean);
+    if (!tokens.length || tokens.length > 12 || !tokens.every((t) => /^[가-힣]{2,4}$/.test(t) && !NOT_NAMES.has(t))) continue;
+    // 저자 줄은 이름 사이에 구분 기호(,·․)나 각주 표시(*, †, 숫자)가 있다. 그냥 띄어 쓴 줄은 본문 문장일 수 있다
+    const separated = /[,·․ㆍ・･‧∙•、]/.test(line);
+    if (!separated && !marked) continue;
+    // 한국 이름은 대부분 세 글자
+    if (tokens.filter((t) => t.length === 3).length < tokens.length * 0.6) continue;
+    return tokens.map((t) => ({ family: t, given: '' }));
+  }
+  return [];
 }
 
 /** arXiv 번호 (예: arXiv:2301.01234v2) */

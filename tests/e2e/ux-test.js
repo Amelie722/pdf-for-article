@@ -87,8 +87,9 @@ const check = (n, ok, d = '') => (results.push(ok), console.log(ok ? 'PASS' : 'F
   const shown = await until(() => !!document.querySelector('#app-dialog[open]'), 5000);
   check('삭제 확인은 앱 안 창으로 (기본 창 아님)', shown && !nativeDialog);
   if (shown) await win.click('#app-dialog button[value=ok]');
-  await win.waitForTimeout(600);
-  check('확인을 누르면 컬렉션 삭제', !(await win.locator(`#lib-tree [data-node="${c}"]`).count()));
+  // 삭제·목록 새로고침이 끝날 때까지 기다린다 (정해진 시간만 기다리면 느릴 때 실패)
+  const gone = await until(() => !document.querySelector('#lib-tree [data-coll]'), 5000);
+  check('확인을 누르면 컬렉션 삭제', gone);
 
   await app.close();
   console.log(`결과: ${results.filter(Boolean).length}/${results.length} 통과`);

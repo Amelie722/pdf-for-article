@@ -266,11 +266,12 @@ export class PdfViewer {
   }
 
   /** 페이지(1부터)의 yRatio(0~1) 위치로 이동 */
-  scrollTo(page: number, yRatio = 0): void {
+  /** smooth: 부드럽게 (근거·메모 찾아가기). 쪽 번호로 바로 갈 때는 즉시 — 부드러운 스크롤은 그사이 쪽 다시 그리기 등으로 끊길 수 있다 */
+  scrollTo(page: number, yRatio = 0, smooth = true): void {
     const p = this.pages[page - 1];
     if (!p) return;
     const top = p.div.offsetTop + yRatio * p.div.offsetHeight - 80;
-    this.container.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    this.container.scrollTo({ top: Math.max(0, top), behavior: smooth ? 'smooth' : 'auto' });
   }
 
   currentPage(): number {

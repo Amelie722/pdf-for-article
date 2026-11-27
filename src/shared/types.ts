@@ -301,6 +301,8 @@ export interface Api {
   updatePaper(docId: string, patch: PaperPatch): Promise<PaperMeta>;
   /** DOI로 Crossref에서 서지를 다시 가져온다 (저장하지 않고 돌려만 준다) */
   lookupDoi(doi: string): Promise<Partial<PaperMeta> | null>;
+  /** 서지를 처음부터 다시 찾는다 (저장하지 않음) */
+  refindPaper(docId: string, probe: PaperProbe): Promise<Partial<PaperMeta> | null>;
   /** 논문 제목·초록·주제어를 보고 기존 컬렉션 중 어울리는 곳을 Claude가 추천 */
   suggestCollections(docId: string, info: { title: string; abstract: string; keywords: string }): Promise<CollectionSuggestion>;
   /** 파일 이름 변경. 같은 이름이 있으면 번호를 붙인다. */
@@ -396,6 +398,7 @@ export const Channels = {
   detectPaper: 'paper:detect',
   updatePaper: 'paper:update',
   lookupDoi: 'paper:lookup-doi',
+  refindPaper: 'paper:refind',
   suggestCollections: 'suggest:collections',
   renameDocument: 'paper:rename',
   moveToPaperFolder: 'paper:move-to-folder',
