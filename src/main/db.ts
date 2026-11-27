@@ -145,6 +145,10 @@ const MIGRATIONS: string[] = [
    ALTER TABLE documents ADD COLUMN page_count INTEGER NOT NULL DEFAULT 0;`,
   // v9: 라이브러리에서 삭제 (기록만 숨긴다: 되돌리기·같은 PDF를 다시 넣으면 하이라이트·메모가 되살아난다)
   `ALTER TABLE documents ADD COLUMN deleted_at TEXT;`,
+  // v10: 저장할 때마다 외래 키 검사가 꺼져(sql.js export) 지운 컬렉션의 소속 정보가 남은 것을 정리한다.
+  // 부모를 잃은 하위 컬렉션은 지우지 않고 맨 위로 올린다 (화면에 안 보이던 것을 잃지 않게).
+  `DELETE FROM collection_items WHERE collection_id NOT IN (SELECT id FROM collections) OR doc_id NOT IN (SELECT id FROM documents);
+   UPDATE collections SET parent_id = NULL WHERE parent_id IS NOT NULL AND parent_id NOT IN (SELECT id FROM collections);`,
 ];
 
 export class Db {
@@ -209,7 +213,7 @@ export class Db {
       this.dirtyWhileSaving = true;
       return;
     }
-    const data = Buffer.from(this.db.export());
+    const data = this.exportBytes();
     const tmp = this.file + '.async.tmp';
     const version = ++this.saveVersion;
     this.saving = (async () => {
@@ -232,6 +236,16 @@ export class Db {
     }
   }
 
+  /**
+   * 파일로 저장할 내용. sql.js의 export()는 내부에서 DB를 다시 열면서 PRAGMA foreign_keys를 꺼 버린다.
+   * 그대로 두면 첫 저장 뒤로 ON DELETE CASCADE가 안 돼, 컬렉션을 지워도 소속 정보·하위 컬렉션이 남았다. 매번 다시 켠다.
+   */
+  private exportBytes(): Buffer {
+    const data = Buffer.from(this.db.export());
+    this.db.exec('PRAGMA foreign_keys = ON;');
+    return data;
+  }
+
   /** 임시 파일에 쓰고 바꿔치기해서, 저장 중 꺼져도 기존 파일이 깨지지 않게 한다. */
   saveNow(): void {
     if (this.saveTimer) {
@@ -241,7 +255,7 @@ export class Db {
     this.saveVersion++;
     mkdirSync(dirname(this.file), { recursive: true });
     const tmp = this.file + '.tmp';
-    writeFileSync(tmp, Buffer.from(this.db.export()));
+    writeFileSync(tmp, this.exportBytes());
     renameSync(tmp, this.file);
   }
 }

@@ -26,6 +26,8 @@
   - 사용량은 `usage-store.ts`의 `recordUsage`로 모두 기록한다 (종류: ask/glossary/translate/suggest).
 - 3단계 번역: 화면 `translate-extract.ts`(블록·문장·위치 추출, 표는 세로 빈 띠로 칸을 나눠 칸 단위 블록 `cell`) → main `modules/translate.ts`(용어집·쪽 단위 번역, 쪽별 저장) → `translate-render.ts`(pdf-lib로 원본 위에 덮어 그리기, 한글 글꼴은 Windows 맑은 고딕). 문장 위치(`SentenceLink`)로 원문·번역 주석을 `link_id`로 묶는다.
   - 추출 방식을 바꾸면 `shared/translation.ts`의 `EXTRACT_VERSION`을 올린다. 예전 판 번역본은 번역 창에서 다시 번역을 권하고, 글이 같은 문장은 예전 번역을 다시 쓴다(`upgradeTranslation`).
+- 창 안 입력 칸의 Enter: `<form method="dialog">` 기본은 "첫 번째 버튼"(이 앱에선 취소)이라 `ui.ts`의 `installDialogEnterKey`가 막는다. Enter로 확인하게 할 창은 form에 `data-enter="primary"`를 붙인다.
+- sql.js `export()`는 `PRAGMA foreign_keys`를 끈다. 저장은 반드시 `Db.exportBytes()`로 (다시 켬). ON DELETE CASCADE에 기대는 코드가 있다.
 - 화면 규칙: 윈도우 기본 alert/confirm은 쓰지 않는다 → `ui.ts`의 `appConfirm`(꼭 답할 것)·`toast`(알림). 읽으면서 보는 창(서지·번역)은 `showSheet`로 오른쪽에 붙여 논문을 가리지 않는다.
 - 화면 설정(밝기·글자 크기·색의 뜻·다운로드 지켜보기)은 `setPreference`(settings 테이블)로 저장하고, 화면은 `app:settings-changed`로 반영한다. 어두운 화면은 `html[data-theme=dark]` 변수로.
 - 다운로드 폴더 지켜보기: `main/modules/watch.ts` (시험의 임시 데이터 폴더에서는 기본으로 꺼짐).

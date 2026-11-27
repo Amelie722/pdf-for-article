@@ -44,6 +44,32 @@ export function openNoteEditor(opts: { quote: string; initial: string }): Promis
   });
 }
 
+/**
+ * 창(dialog) 안 입력 칸에서 Enter 누르기.
+ * 브라우저 기본: <form method="dialog">에서 Enter는 "첫 번째 버튼"을 누른 것으로 친다. 이 앱의 창은 모두 [취소]·[나중에]가
+ * 첫 번째라서, 이름을 쓰고 Enter를 누르면 조용히 취소돼 아무것도 만들어지지 않았다 (컬렉션이 추가되지 않던 원인).
+ * 그래서 기본 동작을 막고: data-enter="primary"인 창은 주 버튼(.primary)을 누르고, 그 밖의 창은 아무것도 하지 않는다
+ * (서지 창처럼 칸이 많은 창이 Enter 한 번에 닫히거나 저장되지 않게). 한글 입력 중(조합 중) Enter는 글자 확정이므로 건드리지 않는다.
+ */
+export function installDialogEnterKey(): void {
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key !== 'Enter' || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target;
+      if (!(t instanceof HTMLInputElement) || ['button', 'submit', 'reset'].includes(t.type)) return;
+      const form = t.closest<HTMLFormElement>('form[method=dialog]');
+      if (!form) return;
+      e.preventDefault();
+      if (form.dataset.enter === 'primary') {
+        const primary = form.querySelector<HTMLButtonElement>('button.primary');
+        if (primary) form.requestSubmit(primary);
+      }
+    },
+    true,
+  );
+}
+
 /** 한 줄 입력 창 (Electron에는 window.prompt가 없다). 취소하면 null */
 export function askText(opts: { title: string; initial?: string; placeholder?: string }): Promise<string | null> {
   const dlg = document.getElementById('text-dialog') as HTMLDialogElement;

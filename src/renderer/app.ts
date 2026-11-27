@@ -4,7 +4,9 @@ import { Bus } from './bus';
 import { modules } from './modules';
 import type { RendererContext } from './modules/types';
 import { PdfViewer } from './modules/viewer';
-import { appAlert, setColorLabels, toast } from './ui';
+import { appAlert, installDialogEnterKey, setColorLabels, toast } from './ui';
+
+installDialogEnterKey();
 import type { AppSettings } from '../shared/types';
 
 declare global {

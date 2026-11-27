@@ -167,6 +167,11 @@ const plainPdf = path.join(docs, 'receipt.pdf');
   await win.click('#paper-dialog [data-act=suggest]');
   await until(() => !document.querySelector('#paper-dialog [data-act=suggest]').disabled);
   check('일반 문서도 추천받기 가능 (오류 없음)', !/err/.test(await win.getAttribute('#paper-dialog .pd-suggest-status', 'class')), await win.textContent('#paper-dialog .pd-suggest-status'));
+  // 칸에서 Enter를 눌러도 서지 창이 [나중에]로 조용히 닫히지 않음 (첫 번째 버튼이 눌리던 문제)
+  await win.focus('#paper-dialog [name=isPaper]');
+  await win.keyboard.press('Enter');
+  await win.waitForTimeout(300);
+  check('서지 창: 체크 상자에서 Enter → 창이 닫히지 않음', await win.isVisible('#paper-dialog[open]'));
   await win.click('#paper-dialog button[value=later]');
   await win.waitForTimeout(300);
   await win.click('[data-cmd=home]');
@@ -179,6 +184,35 @@ const plainPdf = path.join(docs, 'receipt.pdf');
   check('왼쪽 컬렉션 목록에도 바로 반영', treeHas);
   await win.click(`#lib-tree [data-node]:has-text("마 행정 서류")`);
   check('그 컬렉션에서 일반 문서가 보임', (await win.locator(rowSel(plainId)).count()) === 1);
+
+  // ---- 컬렉션 이름 창: 이름을 쓰고 Enter → 만들어짐 (전에는 [취소]가 눌려 조용히 아무것도 안 됨) ----
+  const nColl = async () => (await win.evaluate(() => window.api.listCollections())).length;
+  const before = await nColl();
+  await win.click('[data-lib=new]');
+  await win.fill('#text-dialog input', '엔터로 만든 컬렉션');
+  await win.press('#text-dialog input', 'Enter');
+  await win.waitForTimeout(500);
+  const treeNames = await win.evaluate(() => [...document.querySelectorAll('#lib-tree .name')].map((n) => n.textContent));
+  check('이름 창에서 Enter로 컬렉션 만들기', (await nColl()) === before + 1 && treeNames.some((t) => /엔터로 만든 컬렉션/.test(t)), `${before} → ${await nColl()}`);
+  await win.click('[data-lib=new]');
+  await win.fill('#text-dialog input', '취소할 이름');
+  await win.press('#text-dialog input', 'Escape');
+  await win.waitForTimeout(300);
+  check('Esc는 취소', (await nColl()) === before + 1);
+
+  // ---- 저장(파일 쓰기) 뒤에도 컬렉션을 지우면 소속 정보가 함께 지워짐 (sql.js가 외래 키 검사를 끄던 문제) ----
+  const fkOk = await win.evaluate(async (id) => {
+    const c = await window.api.createCollection('지울 컬렉션', null);
+    const sub = await window.api.createCollection('지울 하위', c.id);
+    await window.api.addToCollection(c.id, [id]);
+    await window.api.addToCollection(sub.id, [id]);
+    await new Promise((r) => setTimeout(r, 1200)); // 저장이 한 번 일어난 뒤
+    await window.api.deleteCollection(c.id);
+    const it = (await window.api.listLibrary()).find((i) => i.doc.id === id);
+    const colls = await window.api.listCollections();
+    return !it.collectionIds.includes(c.id) && !it.collectionIds.includes(sub.id) && !colls.some((x) => x.id === sub.id);
+  }, plainId);
+  check('저장 뒤 컬렉션 삭제: 소속 정보·하위 컬렉션도 함께 지워짐', fkOk);
 
   await app.close();
   const ok = results.every(Boolean);

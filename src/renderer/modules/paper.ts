@@ -184,9 +184,13 @@ export const paperModule: RendererModule = {
       newCollEl.value = '';
     };
     dlg.querySelector('[data-act=new-coll]')!.addEventListener('click', () => void addNewFromInput());
+    // DOI 칸에서 Enter = [DOI로 가져오기] (창은 닫히지 않는다)
+    f('doi').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.isComposing) dlg.querySelector<HTMLButtonElement>('[data-act=lookup]')!.click();
+    });
     newCollEl.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        e.preventDefault(); // 서지 창이 제출(적용)되지 않게
+      if (e.key === 'Enter' && !e.isComposing) {
+        e.preventDefault(); // 서지 창이 닫히지 않게
         void addNewFromInput();
       }
     });
