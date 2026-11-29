@@ -1,5 +1,6 @@
 import type { GlossaryEntry, OpenedTranslation, TPage, TranslateOptions, TranslationInfo } from './translation';
 import type { MarkdownResult, MarkdownSource, MarkdownState, MarkdownSummary } from './markdown';
+import type { PrintInfo, PrintOptions, PrintResult, PrintSheet, PrintSide } from './print';
 import type { CompareDetail, CompareEstimate, CompareEvent, CompareQuestion, CompareSession } from './compare';
 
 // main과 renderer가 함께 쓰는 데이터 형태.
@@ -382,6 +383,19 @@ export interface Api {
   compareExportCsv(sessionId: string): Promise<string | null>;
   onCompareEvent(cb: (e: CompareEvent) => void): void;
 
+  // 인쇄
+  printInfo(docId: string): Promise<PrintInfo>;
+  /** 인쇄할 PDF 내용 (원문 또는 번역본) */
+  printSource(docId: string, side: PrintSide): Promise<Uint8Array>;
+  /** 인쇄 준비 시작. 작업 ID를 돌려준다 */
+  printBegin(): Promise<string>;
+  /** 인쇄용으로 그린 쪽을 차례로 넘긴다 */
+  printAddSheet(jobId: string, sheet: PrintSheet): Promise<void>;
+  /** Windows 인쇄 창을 연다. 인쇄 창이 닫히면 결과를 돌려주고 임시 파일을 지운다 */
+  printRun(jobId: string, opts: PrintOptions): Promise<PrintResult>;
+  /** 준비하던 인쇄를 그만두고 임시 파일을 지운다 */
+  printAbort(jobId: string): Promise<void>;
+
   // 같은 논문 중복
   /** 이 문서와 같은 논문으로 보이는 기존 항목 (bib을 주면 저장 전 서지로 판단) */
   findDuplicates(docId: string, bib?: { doi: string; title: string; authors: Author[]; year: number | null }): Promise<DuplicateMatch[]>;
@@ -509,6 +523,12 @@ export const Channels = {
   compareCancel: 'compare:cancel',
   compareExportCsv: 'compare:export-csv',
   compareEvent: 'compare:event',
+  printInfo: 'print:info',
+  printSource: 'print:source',
+  printBegin: 'print:begin',
+  printAddSheet: 'print:add-sheet',
+  printRun: 'print:run',
+  printAbort: 'print:abort',
   findDuplicates: 'duplicates:find',
   duplicateGroups: 'duplicates:groups',
   dismissDuplicate: 'duplicates:dismiss',

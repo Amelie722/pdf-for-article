@@ -37,7 +37,8 @@
 - 여러 논문 질문(논문별 답 표, Elicit 방식): main `modules/compare.ts`(칸 = 논문 × 질문마다 따로 호출, 재료는 문서 MD에서 참고문헌 뺀 것, JSON {found, answer, pages, quote}), 화면 `modules/compare.ts`(라이브러리 `#lib-compare`·우클릭 → `compare:open`). 표는 `compare_*` 테이블에 저장. 시험은 가짜 Claude(`<question>`이 든 프롬프트에 가짜 답).
 - 이동 기록(뒤로·앞으로): `modules/history.ts`. "뛰어서 이동"하는 코드는 이동 직전에 bus `nav:record`를 보낸다(일반 스크롤은 기록 안 함). 패널(질문 표·메모 모음)에서 문서로 갈 때는 문서를 연 뒤에 패널을 닫는다 (열기가 남기는 기록과 같은 자리로 묶이게).
 - 본문에서 찾기(Ctrl+F): 계산은 `renderer/textfind.ts`(화면과 무관, 조각 목록 → 찾은 범위), 막대·표시·이동은 `modules/find.ts`. 정확한 위치는 `PageView.textDivs`(getTextContent의 items와 같은 순서)로 구한다. 번역본에 덮인 원문 판단은 `isCovered` 하나만 쓴다.
-- 사용자가 앱을 켜 둔 동안에는 `dist`를 다시 만들지 않는다: `PAPER_READER_DIST=<임시>/dist`로 빌드하고 `<임시>`에 package.json을 복사한 뒤 `PAPER_READER_APP_DIR=<임시>`로 시험한다 (지금은 find-test.js만 지원).
+- 사용자가 앱을 켜 둔 동안에는 `dist`를 다시 만들지 않는다: `PAPER_READER_DIST=<임시>/dist`로 빌드하고 `<임시>`에 package.json을 복사한 뒤 `PAPER_READER_APP_DIR=<임시>`로 시험한다 (지금은 find-test.js·print-test.js만 지원).
+- 인쇄(Ctrl+P): 화면 `modules/print.ts`가 PDF 원본을 쪽마다 인쇄 해상도로 새로 그려(`intent: 'print'`, 캔버스에 `alpha: false` 금지) main `modules/print.ts`에 넘기고, 숨은 창에서 `webContents.print`로 Windows 인쇄 창을 연다. 시험에서는 절대 실제 인쇄를 하지 않는다: 시험용 데이터 폴더면 코드가 막고, `PAPER_READER_FAKE_PRINT=<폴더>`면 같은 배치를 PDF로 뽑는다.
 
 ## 로드맵
 1. (완료 v0.1.0) 리더, 하이라이트·메모, 모아보기

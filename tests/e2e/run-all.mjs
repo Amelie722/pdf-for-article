@@ -112,6 +112,10 @@ results.push(run('뒤로·앞으로', 'nav-test.js', [project, join(work, 'nav')
 mkdirSync(join(work, 'find'), { recursive: true });
 results.push(run('본문에서 찾기', 'find-test.js', [project, join(work, 'find'), fixtures]));
 
+// 17) 인쇄 (프린터를 쓰지 않고 파일로만)
+mkdirSync(join(work, 'print'), { recursive: true });
+results.push(run('인쇄', 'print-test.js', [project, join(work, 'print')]));
+
 console.log('\n=== 요약 ===');
 for (const r of results) console.log(`${r.ok ? '통과' : '실패'}  ${r.name}`);
 const failed = results.filter((r) => !r.ok).length;

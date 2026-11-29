@@ -84,6 +84,8 @@ function buildMenu(): void {
           { label: 'PDF 열기…', accelerator: 'CmdOrCtrl+O', click: send('open') },
           { label: '라이브러리', accelerator: 'CmdOrCtrl+H', click: send('home') },
           { type: 'separator' },
+          { label: '인쇄…', accelerator: 'CmdOrCtrl+P', registerAccelerator: false, click: send('print') },
+          { type: 'separator' },
           { label: '설정…', accelerator: 'CmdOrCtrl+,', click: send('settings') },
           { type: 'separator' },
           { label: '종료', role: 'quit' },

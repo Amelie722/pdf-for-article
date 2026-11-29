@@ -845,3 +845,14 @@ html[data-theme="dark"] .find-bar.none .find-count { color: #ff8a80; }
 .find-layer { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
 .find-hit { position: absolute; background: #ffe066; opacity: .5; border-radius: 2px; }
 .find-hit.current { background: #ff8a1f; opacity: .6; outline: 2px solid #e06500; }
+
+/* ---- 인쇄 창 ---- */
+.print-fields { border: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.print-fields:disabled { opacity: .55; }
+.print-fields label.off { color: var(--muted); opacity: .6; }
+.print-fields small { color: var(--muted); }
+.print-fields input[name=range] { width: 150px; margin-left: 6px; }
+.print-doc { overflow-wrap: anywhere; }
+.print-status { min-height: 1.5em; margin: 8px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+.print-status.err { color: #b42318; }
+html[data-theme="dark"] .print-status.err { color: #ff8a80; }

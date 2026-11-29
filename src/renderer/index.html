@@ -38,6 +38,7 @@
     <div class="tb-group">
       <button class="tb reader-only" id="btn-translate" title="한국어 번역본 만들기 (Ctrl+T)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h9M7.5 3v2M5 5c.8 3.5 3 6 6 7.5M10 5c-.8 3.5-3 6-6 7.5"/><path d="m13 21 4-9 4 9M14.5 18h5"/></svg><span class="lbl">번역본 만들기</span></button>
       <button class="tb reader-only" data-cmd="ask" title="Claude에게 질문 (Ctrl+K)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 0 1-11.6 7.1L4 20l1-4.2A8 8 0 1 1 20 12z"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01"/></svg><span class="lbl">질문</span></button>
+      <button class="tb reader-only tb-sub" data-cmd="print" title="인쇄 (Ctrl+P)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V3h10v5"/><path d="M7 17H4a1 1 0 0 1-1-1v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6a1 1 0 0 1-1 1h-3"/><path d="M7 14h10v7H7z"/></svg><span class="lbl">인쇄</span></button>
       <button class="tb tb-sub" id="btn-collection" title="모든 논문의 하이라이트·메모 모음 (Ctrl+Shift+A)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg><span class="lbl">메모 모음</span></button>
     </div>
     <div class="tb-group">
@@ -347,6 +348,31 @@
       <div class="collection-list"></div>
     </div>
   </div>
+
+  <dialog id="print-dialog">
+    <form method="dialog" data-enter="primary">
+      <h3>인쇄</h3>
+      <p class="hint print-doc"></p>
+      <fieldset class="print-fields">
+        <h4>무엇을</h4>
+        <label class="check"><input type="radio" name="side" value="orig" checked> 원문</label>
+        <label class="check"><input type="radio" name="side" value="ko"> 번역본 <small class="print-ko-note"></small></label>
+        <label class="check"><input type="radio" name="side" value="both"> 원문과 번역본 모두 (원문 다음에 번역본)</label>
+        <h4>어느 쪽을</h4>
+        <label class="check"><input type="radio" name="pages" value="all" checked> 전체</label>
+        <label class="check"><input type="radio" name="pages" value="current"> 현재 쪽 <small class="print-current"></small></label>
+        <label class="check"><input type="radio" name="pages" value="range"> 직접 입력 <input type="text" name="range" placeholder="예: 1-5, 8" aria-label="인쇄할 쪽" autocomplete="off"></label>
+        <h4>표시</h4>
+        <label class="check"><input type="checkbox" name="notes"> 하이라이트·메모도 함께 (메모 글은 맨 뒤에 목록으로)</label>
+      </fieldset>
+      <p class="hint">프린터·매수·양면·용지는 다음에 뜨는 Windows 인쇄 창에서 고릅니다.</p>
+      <p class="print-status" role="status" aria-live="polite"></p>
+      <menu>
+        <button type="button" data-act="cancel">취소</button>
+        <button type="submit" value="print" class="primary">인쇄…</button>
+      </menu>
+    </form>
+  </dialog>
 
   <!-- 여러 논문에 같은 질문 (논문별 답 표) -->
   <div id="compare" class="collection compare" hidden>

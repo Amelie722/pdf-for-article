@@ -609,7 +609,7 @@ export const libraryModule: RendererModule = {
         </li>
         ${node === 'dups' && ids.length >= 2 ? '<li data-menu="not-dup" title="서로 다른 논문이라고 표시합니다. 다시 중복으로 묻지 않습니다">다른 논문임 (중복 아님)</li>' : ''}
         ${isCollection(node) ? `<li data-menu="unlink">"${escapeHtml(collName(node))}"에서 빼기</li>` : ''}
-        ${ids.length === 1 ? '<li class="sep"></li><li data-menu="reveal">파일 위치 보기</li>' : ''}
+        ${ids.length === 1 ? '<li class="sep"></li><li data-menu="print">🖨 인쇄…</li><li data-menu="reveal">파일 위치 보기</li>' : ''}
         <li class="sep"></li>
         <li data-menu="compare">💬 선택한 논문에 질문${ids.length > 1 ? ` (${ids.length})` : ''}…</li>
         <li class="sep"></li>
@@ -657,6 +657,8 @@ export const libraryModule: RendererModule = {
         const c = await api.createCollection(name, null);
         await api.addToCollection(c.id, ids);
         await reload();
+      } else if (act === 'print') {
+        bus.emit('print:open', { docId: ids[0] });
       } else if (act === 'reveal') {
         await api.revealDocument(ids[0]);
       }
