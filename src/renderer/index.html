@@ -25,6 +25,7 @@
       <input id="page-input" inputmode="numeric" autocomplete="off" aria-label="쪽 번호" value="1">
       <span id="page-total">/ 1</span>
     </div>
+    <button class="tb tb-sub reader-only" data-cmd="find" title="본문에서 찾기 (Ctrl+F)"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l5 5"/></svg><span class="lbl">찾기</span></button>
     <div class="reader-only tb-group zoom">
       <button class="tb-icon" data-cmd="zoom-out" title="축소 (Ctrl+-)">−</button>
       <span id="zoom-label">100%</span>
@@ -111,6 +112,14 @@
     </section>
 
     <section id="reader">
+      <div id="find-bar" class="find-bar" role="search" hidden>
+        <span class="find-pane" hidden></span>
+        <input name="find" type="text" placeholder="본문에서 찾기" aria-label="본문에서 찾을 글자" autocomplete="off" spellcheck="false">
+        <span class="find-count" role="status" aria-live="polite"></span>
+        <button type="button" data-find="prev" title="이전 (Shift+Enter)" aria-label="이전 결과" disabled>▲</button>
+        <button type="button" data-find="next" title="다음 (Enter)" aria-label="다음 결과" disabled>▼</button>
+        <button type="button" data-find="close" title="닫기 (Esc)" aria-label="찾기 닫기">×</button>
+      </div>
       <div id="viewer" class="pdfViewer"></div>
       <div id="split-handle" title="끌어서 원문·번역 너비 조절 (더블클릭: 반반)"></div>
       <div id="viewer-ko" class="pdfViewer"></div>

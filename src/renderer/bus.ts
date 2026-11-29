@@ -2,6 +2,7 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { Annotation, DocumentRecord, PaperMeta } from '../shared/types';
 import type { SentenceLink } from '../shared/translation';
+import type { Cover } from './textfind';
 
 export interface BusEvents {
   'document:opened': { doc: DocumentRecord; pdf: PDFDocumentProxy };
@@ -19,7 +20,7 @@ export interface BusEvents {
   /** 라이브러리 목록을 다시 읽어야 함 */
   'library:changed': undefined;
   /** 번역본을 오른쪽 보기에 불러옴 (문장 위치 포함) */
-  'translation:loaded': { docId: string; links: SentenceLink[] };
+  'translation:loaded': { docId: string; links: SentenceLink[]; covers: Cover[] };
   /** 번역본을 닫거나 지움 */
   'translation:cleared': undefined;
   /** 여러 논문 질문 표 열기: docIds를 주면 그 논문들로 새 표, 없으면 저장한 표(마지막 것) */
@@ -28,6 +29,10 @@ export interface BusEvents {
   'collection:open': { scope: string; scrollTop: number };
   /** 뛰어서 이동하기 직전: 지금 자리를 이동 기록에 남긴다 (뒤로 가기용) */
   'nav:record': undefined;
+  /** 뒤로·앞으로 이동이 끝남 */
+  'nav:restored': undefined;
+  /** 쓰고 있는 창(원문·번역본)이나 보기 방식이 바뀜 */
+  'viewer:active': undefined;
   /** Claude 답변의 근거를 본문에서 찾아 표시 */
   'cite:show': { id: number; page: number; quote: string; ko: string; lang: string };
 }

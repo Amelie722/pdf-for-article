@@ -121,6 +121,7 @@ export const historyModule: RendererModule = {
         // 되돌아가며 생긴 열기·이동(openPath·goHome이 보내는 기록)은 restore 안에서 곧바로 일어나므로 여기서 푼다.
         // (시간을 두고 풀면 그 사이에 사용자가 한 이동이 기록되지 않았다)
         restoring = false;
+        bus.emit('nav:restored', undefined);
       }
     };
     const goBack = () => void go(back, forward);

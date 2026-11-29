@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const dist = join(root, 'dist');
+// 켜 둔 앱이 dist를 쓰고 있을 때, 시험용은 PAPER_READER_DIST로 다른 폴더에 만든다 (그 폴더는 비우고 새로 만든다)
+const dist = process.env.PAPER_READER_DIST || join(root, 'dist');
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(join(dist, 'main'), { recursive: true });
 mkdirSync(join(dist, 'renderer'), { recursive: true });

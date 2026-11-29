@@ -829,3 +829,19 @@ html[data-theme="dark"] .cmp-doc.warn { background: #3a2f12; color: #f2c768; }
 .tb-nav:disabled { opacity: .35; cursor: default; }
 .cmp-table td.flash { animation: cmp-flash 1.6s ease-out; }
 @keyframes cmp-flash { 0%, 40% { background: #fff1b8; } 100% { background: transparent; } }
+
+/* ---- 본문에서 찾기 ---- */
+#reader { position: relative; }
+.find-bar { position: absolute; top: 10px; left: 16px; z-index: 30; display: flex; align-items: center; gap: 6px; max-width: calc(100% - 32px); padding: 6px 8px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 6px 20px rgba(0,0,0,.18); }
+.find-bar[hidden] { display: none; }
+.find-bar input { width: 220px; min-width: 80px; height: 30px; }
+.find-bar button { width: 28px; height: 28px; padding: 0; }
+.find-bar button:disabled { opacity: .4; cursor: default; }
+.find-pane { flex: none; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 10px; background: var(--accent-soft); color: var(--accent-strong); }
+.find-pane[hidden] { display: none; }
+.find-count { min-width: 52px; text-align: center; font-size: 12.5px; color: var(--muted); }
+.find-bar.none .find-count { color: #b42318; }
+html[data-theme="dark"] .find-bar.none .find-count { color: #ff8a80; }
+.find-layer { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+.find-hit { position: absolute; background: #ffe066; opacity: .5; border-radius: 2px; }
+.find-hit.current { background: #ff8a1f; opacity: .6; outline: 2px solid #e06500; }

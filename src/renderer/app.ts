@@ -34,6 +34,7 @@ const markActive = () => {
   const both = document.body.dataset.split === 'both' && !!koViewer.pdf;
   viewer.container.classList.toggle('active-pane', both && activeViewer === viewer);
   koViewer.container.classList.toggle('active-pane', both && activeViewer === koViewer);
+  bus.emit('viewer:active', undefined);
 };
 for (const v of [viewer, koViewer]) {
   const pick = () => {
@@ -228,7 +229,7 @@ bus.on('document:updated', ({ doc }) => {
   showDocTitle(doc);
 });
 
-const ctx: RendererContext = { api, bus, viewer, koViewer, currentDoc: () => current, openPath, goHome };
+const ctx: RendererContext = { api, bus, viewer, koViewer, currentDoc: () => current, openPath, goHome, activeViewer: currentActive };
 for (const m of modules) m.setup(ctx);
 
 // 버튼

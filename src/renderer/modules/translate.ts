@@ -3,6 +3,7 @@ import { fmtTokens, fmtUsd } from '../../shared/pricing';
 import type { GlossaryEntry, TranslationInfo } from '../../shared/translation';
 import { extractForTranslation } from '../translate-extract';
 import { appConfirm, escapeHtml, showSheet } from '../ui';
+import { isCovered, type Cover } from '../textfind';
 import type { RendererContext, RendererModule } from './types';
 
 type Split = 'orig' | 'both' | 'ko';
@@ -112,21 +113,21 @@ export const translateModule: RendererModule = {
     koViewer.onPageCreated(markPending);
 
     /** 번역문으로 덮은 영역 안에 남아 있는 원문 글자는 화면엔 안 보이므로 선택·복사되지 않게 숨긴다 */
-    let covers: Array<{ page: number; x: number; y: number; w: number; h: number }> = [];
+    let covers: Cover[] = [];
     const hideCovered = (p: { index: number; div: HTMLDivElement; textLayer: HTMLDivElement }) => {
       const mine = covers.filter((c) => c.page === p.index);
       if (!mine.length) return;
       // 위치를 모두 먼저 읽고 나서 한꺼번에 숨긴다. 읽기·숨기기를 번갈아 하면 숨길 때마다 화면 배치를
       // 다시 계산해야 해서(글자 조각이 수백 개면 몇 초) 그동안 앱이 멈춘다.
       const box = p.div.getBoundingClientRect();
-      const spans = [...p.textLayer.querySelectorAll<HTMLElement>('span')].filter((s) => !/[가-힣]/.test(s.textContent ?? '')); // 한글 줄은 그려 넣은 번역
+      const spans = [...p.textLayer.querySelectorAll<HTMLElement>('span')];
       const rects = spans.map((s) => s.getBoundingClientRect());
       const hide = spans.filter((_, i) => {
         const r = rects[i];
         if (!r.width) return false;
         const cx = (r.left + r.width / 2 - box.left) / box.width;
         const cy = (r.top + r.height / 2 - box.top) / box.height;
-        return mine.some((c) => cx >= c.x && cx <= c.x + c.w && cy >= c.y && cy <= c.y + c.h);
+        return isCovered(spans[i].textContent ?? '', cx, cy, mine);
       });
       for (const s of hide) s.classList.add('covered-orig');
     };
@@ -156,7 +157,7 @@ export const translateModule: RendererModule = {
         // 다시 불러와도 보던 곳 그대로
         koViewer.container.scrollTop = top;
         koViewer.container.scrollLeft = left;
-        bus.emit('translation:loaded', { docId, links: t.links });
+        bus.emit('translation:loaded', { docId, links: t.links, covers });
       })();
       try {
         await loading;

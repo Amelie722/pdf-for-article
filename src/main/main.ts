@@ -100,6 +100,8 @@ function buildMenu(): void {
           { label: '복사', role: 'copy' },
           { label: '붙여넣기', role: 'paste' },
           { label: '모두 선택', role: 'selectAll' },
+          { type: 'separator' },
+          { label: '본문에서 찾기', accelerator: 'CmdOrCtrl+F', registerAccelerator: false, click: send('find') },
         ],
       },
       {

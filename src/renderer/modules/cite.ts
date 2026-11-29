@@ -2,21 +2,14 @@
 // 임시 하이라이트는 저장하지 않는다. [하이라이트로 저장]·[메모로 저장]을 눌러야 주석으로 남는다.
 import type { SentenceLink } from '../../shared/translation';
 import type { Annotation, NormRect } from '../../shared/types';
+import { baseChar, rangeRects } from '../textfind';
 import { el } from '../ui';
 import { COLORS, mergeRects } from './annotations';
 import type { RendererContext, RendererModule } from './types';
 import type { PageView } from './viewer';
 
-const LIGATURES: Record<string, string> = { 'ﬁ': 'fi', 'ﬂ': 'fl', 'ﬀ': 'ff', 'ﬃ': 'ffi', 'ﬄ': 'ffl', 'ﬅ': 'st', 'ﬆ': 'st' };
-/** 비교용 정규화: 소문자, 리가처 풀기, 따옴표 통일. 공백·하이픈·대시는 빼서 줄바꿈·하이픈 끊김을 무시한다. */
-function normChar(c: string): string {
-  if (LIGATURES[c]) return LIGATURES[c];
-  if (/[\s­\-‐‑‒–—]/.test(c)) return '';
-  if (/[‘’‛′]/.test(c)) return "'";
-  if (/[“”„″]/.test(c)) return '"';
-  return c.toLowerCase();
-}
-const normalize = (s: string) => Array.from(s).map(normChar).join('');
+// 비교용 글자(baseChar)는 공백·하이픈·대시를 빼서 줄바꿈·하이픈 끊김을 무시한다 (본문 찾기와 함께 쓴다)
+const normalize = (s: string) => Array.from(s).map(baseChar).join('');
 
 /** 텍스트 레이어에서 quote 위치를 찾아 페이지 대비 비율 사각형으로 */
 function locate(page: PageView, quote: string): NormRect[] | null {
@@ -28,7 +21,7 @@ function locate(page: PageView, quote: string): NormRect[] | null {
   for (const node of nodes) {
     const t = node.data;
     for (let i = 0; i < t.length; i++) {
-      const out = normChar(t[i]);
+      const out = baseChar(t[i]);
       for (const ch of out) {
         hay += ch;
         map.push({ node, off: i });
@@ -52,10 +45,7 @@ function locate(page: PageView, quote: string): NormRect[] | null {
   const range = document.createRange();
   range.setStart(map[start].node, map[start].off);
   range.setEnd(map[end].node, map[end].off + 1);
-  const box = page.div.getBoundingClientRect();
-  const rects = Array.from(range.getClientRects())
-    .filter((r) => r.width > 1 && r.height > 1)
-    .map((r) => ({ x: (r.left - box.left) / box.width, y: (r.top - box.top) / box.height, w: r.width / box.width, h: r.height / box.height }));
+  const rects = rangeRects(range, page.div.getBoundingClientRect());
   return rects.length ? mergeRects(rects) : null;
 }
 

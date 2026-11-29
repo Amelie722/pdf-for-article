@@ -17,6 +17,8 @@ export interface PageView {
   renderTask: RenderTask | null;
   /** 글자 층은 배율과 무관(CSS 변수로 늘어남)이라 한 번만 만든다 */
   textBuilt?: boolean;
+  /** 글자 층이 다 만들어지면: PDF 글자 조각(getTextContent의 items)과 같은 순서의 요소들 (본문 찾기가 정확한 자리를 구하는 데 씀) */
+  textDivs?: HTMLElement[];
 }
 
 /** 쪽 하나의 그림 크기 상한. 크게 확대해도 이 이상은 그리지 않는다 (느려짐·메모리 방지) */
@@ -213,6 +215,7 @@ export class PdfViewer {
       viewport: vp,
     });
     await textLayer.render();
+    p.textDivs = textLayer.textDivs;
     for (const fn of this.textListeners) fn(p);
   }
 
