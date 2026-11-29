@@ -20,6 +20,7 @@ export interface DocRow {
   last_page?: number;
   page_count?: number;
   deleted_at?: string | null;
+  lang?: string;
 }
 
 /**

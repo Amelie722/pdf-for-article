@@ -116,6 +116,10 @@ results.push(run('본문에서 찾기', 'find-test.js', [project, join(work, 'fi
 mkdirSync(join(work, 'print'), { recursive: true });
 results.push(run('인쇄', 'print-test.js', [project, join(work, 'print')]));
 
+// 18) 영어 논문의 번역 여부 표시
+mkdirSync(join(work, 'trtag'), { recursive: true });
+results.push(run('번역 여부 표시', 'translation-tag-test.js', [project, join(work, 'trtag'), fixtures]));
+
 console.log('\n=== 요약 ===');
 for (const r of results) console.log(`${r.ok ? '통과' : '실패'}  ${r.name}`);
 const failed = results.filter((r) => !r.ok).length;

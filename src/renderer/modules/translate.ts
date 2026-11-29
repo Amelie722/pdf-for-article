@@ -2,7 +2,7 @@
 import { fmtTokens, fmtUsd } from '../../shared/pricing';
 import type { GlossaryEntry, TranslationInfo } from '../../shared/translation';
 import { extractForTranslation } from '../translate-extract';
-import { appConfirm, escapeHtml, showSheet } from '../ui';
+import { appConfirm, escapeHtml, showSheet, toast } from '../ui';
 import { isCovered, type Cover } from '../textfind';
 import type { RendererContext, RendererModule } from './types';
 
@@ -491,11 +491,28 @@ export const translateModule: RendererModule = {
       if ((e as CustomEvent).detail === 'translate') void open();
     });
 
-    bus.on('document:opened', async ({ doc }) => {
-      if (loadedFor && loadedFor !== doc.id) await unload();
-      await refresh();
-      shownDone = info?.donePages ?? -1;
-      if (info && (info.status === 'done' || info.donePages > 0 || info.status === 'translating')) await loadTranslation(doc.id);
+    /** 문서를 연 뒤 번역 상태를 읽고 번역본을 불러오는 일 */
+    let ready: Promise<void> = Promise.resolve();
+    bus.on('document:opened', ({ doc }) => {
+      ready = (async () => {
+        if (loadedFor && loadedFor !== doc.id) await unload();
+        await refresh();
+        shownDone = info?.donePages ?? -1;
+        if (info && (info.status === 'done' || info.donePages > 0 || info.status === 'translating')) await loadTranslation(doc.id);
+      })();
+      ready.catch((err) => console.error('[translate] 번역본을 불러오지 못함', err));
+    });
+    // 라이브러리의 번역 표시를 눌러서 연 경우
+    bus.on('translation:show', async ({ docId, dialog }) => {
+      try {
+        await ready;
+      } catch (err) {
+        const why = (err instanceof Error ? err.message : String(err)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
+        toast({ title: '번역본을 불러오지 못했어요', text: why, kind: 'warn' });
+      }
+      if (ctx.currentDoc()?.id !== docId) return;
+      if (koViewer.pdf && loadedFor === docId) setSplit('both');
+      if (dialog) await open();
     });
     bus.on('document:closed', () => {
       info = null;

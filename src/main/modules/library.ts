@@ -3,6 +3,9 @@ import { shell } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import type { DocLanguage } from '../../shared/language';
+import { fillLanguages } from '../doc-language';
+import { listTranslations } from '../translation-state';
 import { getMarkdownState, listMarkdownStates } from './markdown';
 import { Channels, Collection, DeleteResult, LibraryItem } from '../../shared/types';
 import { ACTIVE_DOC, DocRow, getDocument, toRecord } from './documents';
@@ -21,7 +24,8 @@ const toCollection = (r: CollRow): Collection => ({ id: r.id, name: r.name, pare
 export const libraryModule: MainModule = {
   id: 'library',
   setup({ db, handle }) {
-    handle(Channels.listLibrary, (): LibraryItem[] => {
+    handle(Channels.listLibrary, async (): Promise<LibraryItem[]> => {
+      await fillLanguages(db);
       const memberships = new Map<string, string[]>();
       for (const r of db.all<{ collection_id: string; doc_id: string }>('SELECT collection_id, doc_id FROM collection_items')) {
         if (!memberships.has(r.doc_id)) memberships.set(r.doc_id, []);
@@ -42,7 +46,7 @@ export const libraryModule: MainModule = {
       }
       const papers = listPapers(db);
       const mds = listMarkdownStates(db);
-      const translated = new Set(db.all<{ doc_id: string }>("SELECT doc_id FROM translations WHERE status = 'done'").map((r) => r.doc_id));
+      const translations = listTranslations(db);
       return db.all<DocRow>(`SELECT * FROM documents WHERE ${ACTIVE_DOC} ORDER BY added_at DESC`).map((r) => {
         const list = anns.get(r.id) ?? [];
         const notes = list.filter((a) => a.note);
@@ -53,7 +57,8 @@ export const libraryModule: MainModule = {
           doc: toRecord(r),
           paper: papers.get(r.id) ?? null,
           collectionIds: memberships.get(r.id) ?? [],
-          hasTranslation: translated.has(r.id),
+          language: (r.lang ?? '') as DocLanguage,
+          translation: translations.get(r.id) ?? null,
           annotationCount: list.length,
           noteCount: notes.length,
           preview,

@@ -1,4 +1,5 @@
-import type { GlossaryEntry, OpenedTranslation, TPage, TranslateOptions, TranslationInfo } from './translation';
+import type { DocLanguage } from './language';
+import type { GlossaryEntry, OpenedTranslation, TPage, TranslateOptions, TranslationBrief, TranslationInfo } from './translation';
 import type { MarkdownResult, MarkdownSource, MarkdownState, MarkdownSummary } from './markdown';
 import type { PrintInfo, PrintOptions, PrintResult, PrintSheet, PrintSide } from './print';
 import type { CompareDetail, CompareEstimate, CompareEvent, CompareQuestion, CompareSession } from './compare';
@@ -165,8 +166,10 @@ export interface LibraryItem {
   doc: DocumentRecord;
   paper: PaperMeta | null;
   collectionIds: string[];
-  /** 번역본이 있음 */
-  hasTranslation: boolean;
+  /** 본문 언어 (아직 모르면 '') */
+  language: DocLanguage;
+  /** 번역의 실제 상태 (번역이 전혀 없으면 null) */
+  translation: TranslationBrief | null;
   /** 하이라이트·메모 개수 */
   annotationCount: number;
   noteCount: number;

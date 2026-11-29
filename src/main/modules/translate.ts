@@ -10,6 +10,7 @@ import { CompleteError, extractJson, makeCompleter, type Completer } from '../cl
 import { loadApiKey, readSettings } from '../settings-store';
 import { Worker } from 'node:worker_threads';
 import { renderTranslation } from '../translate-render';
+import { resetInterrupted, translatable } from '../translation-state';
 
 /**
  * 번역본 PDF 만들기용 작업 스레드. 논문마다 하나를 두고 번역하는 동안 계속 쓴다
@@ -137,11 +138,10 @@ interface Row {
 /** 문장 글 비교용 (띄어쓰기 차이 무시) */
 const sameText = (s: string) => s.replace(/\s+/g, ' ').trim();
 
-const translatable = (pages: TPage[]) => pages.filter((p) => p.blocks.some((b) => !b.skip && b.sentences.length));
-
 export const translateModule: MainModule = {
   id: 'translate',
   setup({ db, handle, getWindow }) {
+    resetInterrupted(db);
     const jobs = new Map<string, { canceled: boolean; completer: Completer }>();
     /** 작업 중 실시간 진행 (DB에는 저장하지 않음) */
     const live = new Map<string, LiveProgress>();

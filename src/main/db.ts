@@ -192,6 +192,8 @@ const MIGRATIONS: string[] = [
      updated_at TEXT NOT NULL,
      PRIMARY KEY (question_id, doc_id)
    );`,
+  // v14: 문서 언어 ('' 판별 전, ko, foreign, unknown) — 영어 논문의 번역 여부 표시용
+  `ALTER TABLE documents ADD COLUMN lang TEXT NOT NULL DEFAULT '';`,
 ];
 
 export class Db {

@@ -1,11 +1,12 @@
 // 라이브러리 (홈 화면): 왼쪽 컬렉션 트리, 가운데 논문 목록(표) 또는 카드.
 // 정렬·검색(메모·하이라이트 포함)·끌어다 분류·우클릭 메뉴·더블클릭으로 열기.
 import { formatAuthor, shortAuthors } from '../../shared/paper';
+import type { TranslationBrief } from '../../shared/translation';
 import type { Collection, LibraryItem, ReadStatus } from '../../shared/types';
 import { appAlert, appConfirm, appConfirmCheck, askText, escapeHtml, toast } from '../ui';
 import type { RendererContext, RendererModule } from './types';
 
-type SortKey = 'author' | 'year' | 'title' | 'journal' | 'added' | 'index' | 'star' | 'status' | 'progress';
+type SortKey = 'author' | 'year' | 'title' | 'journal' | 'added' | 'index' | 'star' | 'status' | 'progress' | 'tr';
 type ViewMode = 'list' | 'cards';
 const DRAG_TYPE = 'application/x-paper-ids';
 const VIEW_KEY = 'library.view';
@@ -21,7 +22,36 @@ interface Row {
   star: string;
   status: string;
   progress: string;
+  tr: string;
 }
+
+type TrState = TranslationBrief['state'] | 'none';
+/**
+ * 번역 여부를 표시할 논문의 상태: 한국어가 아닌 논문만 (한글 논문·일반 문서·언어를 모르는 문서는 null).
+ * 언어를 아직 몰라도 번역이 있으면 한국어가 아닌 논문이므로 표시한다.
+ */
+const trState = (it: LibraryItem): TrState | null => {
+  if (!it.paper?.isPaper || it.language === 'ko') return null;
+  return it.translation?.state ?? (it.language === 'foreign' ? 'none' : null);
+};
+/** 정렬 순서: 번역 안 됨 → 파일 없음 → 멈춤 → 번역 중 → 번역됨 */
+const TR_ORDER: Record<TrState, string> = { none: '1', missing: '2', stopped: '3', running: '4', done: '5' };
+/** 거르기 묶음 */
+const TR_GROUP: Record<TrState, string> = { none: 'none', missing: 'partial', stopped: 'partial', running: 'partial', done: 'done' };
+const trHtml = (it: LibraryItem) => {
+  const s = trState(it);
+  if (!s) return '';
+  const n = it.translation ? ` ${it.translation.donePages}/${it.translation.totalPages}쪽` : '';
+  const labels: Record<TrState, [string, string]> = {
+    none: ['번역 안 됨', '눌러서 논문을 열고 번역본 만들기 (바로 시작하지 않고, 예상 시간·사용량을 먼저 보여 줍니다)'],
+    running: [`번역 중${n}`, '눌러서 진행 상황과 지금까지 번역된 쪽 보기'],
+    stopped: [`번역 멈춤${n}`, '일부 쪽만 번역했습니다. 눌러서 열고 이어서 번역하기 (바로 시작하지 않습니다)'],
+    missing: ['번역 파일 없음', '번역은 했지만 번역본 파일이 없어졌습니다. 누르면 저장된 번역으로 다시 만듭니다 (사용량이 들지 않음)'],
+    done: ['✓ 번역됨', '눌러서 원문과 한국어 번역본을 나란히 보기'],
+  };
+  const [label, title] = labels[s];
+  return `<button type="button" class="tr-tag t-${s}" data-tr="${it.doc.id}" title="${title}">${label}</button>`;
+};
 
 const toRow = (item: LibraryItem): Row => {
   const p = item.paper;
@@ -37,6 +67,7 @@ const toRow = (item: LibraryItem): Row => {
     // 정렬용: 읽는 중 → 안 읽음 → 다 읽음
     status: item.doc.readStatus === 'reading' ? '1' : item.doc.readStatus === 'done' ? '3' : '2',
     progress: item.doc.pageCount ? String(Math.round((item.doc.lastPage / item.doc.pageCount) * 1000)).padStart(4, '0') : '',
+    tr: TR_ORDER[trState(item)!] ?? '',
   };
 };
 
@@ -49,9 +80,8 @@ const progressHtml = (it: LibraryItem) => {
   const pct = Math.min(100, Math.round((lastPage / pageCount) * 100));
   return `<span class="progress" title="마지막으로 본 쪽 ${lastPage} / ${pageCount}"><span class="bar"><i style="width:${pct}%"></i></span>${lastPage}/${pageCount}쪽</span>`;
 };
-/** 제목 옆 작은 표시: 번역본·메모 수 */
+/** 제목 옆 작은 표시: 메모 수, MD를 못 만든 이유 (번역 여부는 따로 칸이 있다) */
 const extrasHtml = (it: LibraryItem) =>
-  (it.hasTranslation ? '<span class="mini-tag ko" title="한국어 번역본 있음">번역본</span>' : '') +
   (it.annotationCount ? `<span class="mini-tag" title="하이라이트·메모">✎ ${it.annotationCount}</span>` : '') +
   (it.markdown?.status === 'notext'
     ? '<span class="mini-tag warn" title="글자가 없는 PDF(스캔 등)라 비교용 MD를 만들지 못했습니다">MD 글자 없음</span>'
@@ -90,6 +120,7 @@ export const libraryModule: RendererModule = {
     const papersOnlyEl = document.getElementById('lib-papers-only') as HTMLInputElement;
     const indexFilterEl = document.getElementById('lib-index-filter') as HTMLSelectElement;
     const starredOnlyEl = document.getElementById('lib-starred-only') as HTMLInputElement;
+    const trFilterEl = document.getElementById('lib-tr-filter') as HTMLSelectElement;
     const starBtn = (it: LibraryItem) =>
       `<button class="star-btn${it.doc.starred ? ' on' : ''}" data-star="${it.doc.id}" title="${it.doc.starred ? '중요 표시 끄기' : '중요 표시'}">${it.doc.starred ? '★' : '☆'}</button>`;
     const unlinkBtn = document.getElementById('lib-unlink') as HTMLButtonElement;
@@ -181,6 +212,10 @@ export const libraryModule: RendererModule = {
         .filter((i) => node === 'all' || (node === 'unfiled' ? !i.collectionIds.length : node === 'dups' ? dupOf.has(i.doc.id) : i.collectionIds.includes(node)))
         .filter((i) => !papersOnlyEl.checked || i.paper?.isPaper)
         .filter((i) => !starredOnlyEl.checked || i.doc.starred)
+        .filter((i) => {
+          const s = trState(i);
+          return !trFilterEl.value || (!!s && TR_GROUP[s] === trFilterEl.value);
+        })
         .filter((i) => !indexFilterEl.value || (!!i.paper?.isPaper && INDEX_GROUPS[indexFilterEl.value](i.paper.indexing)))
         .map(toRow);
       if (q) {
@@ -214,7 +249,7 @@ export const libraryModule: RendererModule = {
         th.classList.toggle('desc', th.dataset.sort === sort.key && sort.dir === -1);
       });
       if (!rows.length) {
-        tbody.innerHTML = items.length ? `<tr><td class="empty" colspan="10">${emptyText()}</td></tr>` : '';
+        tbody.innerHTML = items.length ? `<tr><td class="empty" colspan="11">${emptyText()}</td></tr>` : '';
         return;
       }
       tbody.innerHTML = rows
@@ -227,6 +262,7 @@ export const libraryModule: RendererModule = {
             <td>${escapeHtml(r.author)}</td>
             <td>${escapeHtml(r.year)}</td>
             <td class="title">${tag}${escapeHtml(r.title)}${extrasHtml(r.item)}${dupTag(id)}</td>
+            <td class="tr-cell tr-col">${trHtml(r.item)}</td>
             <td>${escapeHtml(r.journal)}</td>
             <td class="coll-cell">${collChipsHtml(r.item, 3)}</td>
             <td class="idx-cell idx-col">${indexHtml(r.item)}</td>
@@ -259,7 +295,7 @@ export const libraryModule: RendererModule = {
             <h3>${it.paper?.isPaper ? '' : '<span class="tag-doc" title="논문이 아닌 일반 문서 (서지 없음)">문서</span>'}${escapeHtml(r.title)}</h3>
             ${byline ? `<p class="byline">${escapeHtml(byline)}</p>` : ''}
             ${r.journal ? `<p class="journal">${escapeHtml(r.journal)}</p>` : ''}
-            <div class="card-meta">${statusHtml(it)}${progressHtml(it)}${it.hasTranslation ? '<span class="mini-tag ko">번역본</span>' : ''}</div>
+            <div class="card-meta">${statusHtml(it)}${progressHtml(it)}${trHtml(it)}</div>
             ${it.paper?.isPaper && hasIndexLists && it.paper.indexing.length ? `<div class="idx-badges">${indexHtml(it)}</div>` : ''}
             ${tags ? `<div class="coll-tags">${tags}</div>` : ''}
             <p class="ann-count">하이라이트 ${it.annotationCount - it.noteCount} · 메모 ${it.noteCount}</p>
@@ -270,6 +306,11 @@ export const libraryModule: RendererModule = {
     };
 
     const renderMain = () => {
+      // 한국어가 아닌 논문이 없으면 번역 칸·거르기를 숨긴다 (숨은 거르기가 계속 걸려 있지 않게 푼다)
+      const hasForeign = items.some((i) => trState(i));
+      trFilterEl.hidden = !hasForeign;
+      if (!hasForeign) trFilterEl.value = '';
+      document.getElementById('lib-table')!.classList.toggle('no-tr', !hasForeign);
       visible = computeRows();
       titleEl.textContent =
         node === 'all' ? '전체' : node === 'unfiled' ? '미분류' : node === 'dups' ? '중복 의심' : (collName(node) || '전체');
@@ -336,6 +377,7 @@ export const libraryModule: RendererModule = {
     searchEl.addEventListener('input', renderMain);
     papersOnlyEl.addEventListener('change', renderMain);
     starredOnlyEl.addEventListener('change', renderMain);
+    trFilterEl.addEventListener('change', renderMain);
     indexFilterEl.addEventListener('change', renderMain);
 
     // ---- 읽기 상태 ----
@@ -375,20 +417,32 @@ export const libraryModule: RendererModule = {
 
     // ---- 목록·카드 공통 조작 ----
     const idOf = (e: Event) => (e.target as HTMLElement).closest<HTMLElement>('[data-id]')?.dataset.id;
-    const openItem = async (id: string) => {
+    /** 문서 열기. 열렸으면 true */
+    const openItem = async (id: string): Promise<boolean> => {
       const item = items.find((i) => i.doc.id === id);
-      if (!item) return;
+      if (!item) return false;
       try {
         await ctx.openPath(item.doc.path);
+        return true;
       } catch {
         // 기록된 위치에 없으면 같은 내용의 파일을 가까운 곳(번호 없는 이름·논문 폴더)에서 찾아 본다
         const moved = await api.relocateDocument(id).catch(() => null);
         if (moved) {
           await reload();
-          return void (await ctx.openPath(moved.path).catch(() => undefined));
+          return ctx.openPath(moved.path).then(
+            () => true,
+            () => false,
+          );
         }
         void appAlert(`${item.doc.path}\n\n파일을 옮겼다면 새 위치에서 한 번 열어 주세요. 하이라이트·서지는 그대로 연결됩니다.`, '파일을 찾을 수 없습니다');
+        return false;
       }
+    };
+    /** 번역 표시를 눌렀을 때: 논문을 열고, 번역본이 있으면 나란히 보기. 다 되지 않았으면 번역 창도 (시작은 거기서 확인한 뒤에만) */
+    const showTranslation = async (id: string) => {
+      const item = items.find((i) => i.doc.id === id);
+      const s = item && trState(item);
+      if (s && (await openItem(id))) bus.emit('translation:show', { docId: id, dialog: s !== 'done' && s !== 'missing' });
     };
 
     const toggleStar = async (ids: string[], on: boolean) => {
@@ -416,9 +470,12 @@ export const libraryModule: RendererModule = {
           const t = e.target as HTMLElement;
           const go = t.closest<HTMLElement>('[data-goto]')?.dataset.goto;
           const more = t.closest<HTMLElement>('[data-chips-more]')?.dataset.chipsMore;
-          if (!go && !more) return;
+          const tr = t.closest<HTMLElement>('[data-tr]')?.dataset.tr;
+          if (!go && !more && !tr) return;
           e.stopPropagation();
-          if (more) {
+          if (tr) {
+            void showTranslation(tr);
+          } else if (more) {
             expandedChips.add(more);
             renderMain();
           } else if (go && isCollection(go)) {
@@ -430,7 +487,7 @@ export const libraryModule: RendererModule = {
         true,
       );
       container.addEventListener('dblclick', (e) => {
-        if ((e.target as HTMLElement).closest('[data-star], [data-goto], [data-chips-more]')) e.stopImmediatePropagation();
+        if ((e.target as HTMLElement).closest('[data-star], [data-goto], [data-chips-more], [data-tr]')) e.stopImmediatePropagation();
       }, true);
       container.addEventListener('click', (e) => {
         const id = idOf(e);
@@ -528,7 +585,7 @@ export const libraryModule: RendererModule = {
       if (!sel.length) return;
       const notes = sel.reduce((n, i) => n + i.noteCount, 0);
       const hls = sel.reduce((n, i) => n + i.annotationCount - i.noteCount, 0);
-      const kos = sel.filter((i) => i.hasTranslation).length;
+      const kos = sel.filter((i) => i.translation).length;
       const what = sel.length === 1 ? `"${toRow(sel[0]).title}"` : `${sel.length}개 문서`;
       const msg =
         `${what}를 라이브러리에서 삭제할까요?\n` +
@@ -730,6 +787,24 @@ export const libraryModule: RendererModule = {
       await api.deleteCollection(c.id);
       node = 'all';
       await reload();
+    });
+
+    // ---- 번역 표시 갱신 ----
+    // 번역이 진행되거나 끝나거나 지워지면 바로. 글자가 들어올 때마다 오는 알림에는 다시 그리지 않는다
+    const lastTr = new Map<string, string>();
+    api.onTranslationEvent((i) => {
+      const key = `${i.status}|${i.donePages}`;
+      if (lastTr.get(i.docId) === key) return;
+      lastTr.set(i.docId, key);
+      void reload();
+    });
+    // 앱 밖에서 번역본 파일을 지우거나 되돌렸을 수 있으니, 앱으로 돌아왔을 때 확인한다.
+    // 달라졌을 때만 다시 그린다 (매번 그리면 앱을 깨우는 첫 클릭이 끊긴다)
+    const trKey = (list: LibraryItem[]) => list.map((i) => `${i.doc.id}:${i.translation?.state ?? ''}`).join();
+    window.addEventListener('focus', async () => {
+      if (document.body.dataset.view !== 'home') return;
+      const fresh = await api.listLibrary().catch(() => null);
+      if (fresh && trKey(fresh) !== trKey(items)) await reload();
     });
 
     bus.on('document:closed', () => void reload());

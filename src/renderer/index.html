@@ -83,6 +83,12 @@
             <option value="DOAJ">DOAJ</option>
             <option value="none">목록에 없음</option>
           </select>
+          <select id="lib-tr-filter" title="영어 등 한국어가 아닌 논문을 번역 여부로 거르기" hidden>
+            <option value="">번역: 전체</option>
+            <option value="none">번역 안 된 논문</option>
+            <option value="partial">번역 덜 됨 (번역 중·멈춤·파일 없음)</option>
+            <option value="done">번역된 논문</option>
+          </select>
           <label class="check" title="중요 표시한 논문만"><input type="checkbox" id="lib-starred-only"> ★ 중요만</label>
           <label class="check"><input type="checkbox" id="lib-papers-only"> 논문만</label>
           <input id="lib-search" type="search" placeholder="검색 (저자, 제목, 학술지, 파일명)">
@@ -94,11 +100,12 @@
               <tr>
                 <th data-sort="star" style="width:34px" title="중요 표시로 정렬">★</th>
                 <th data-sort="status" style="width:86px">상태</th>
-                <th data-sort="author" style="width:18%">저자</th>
-                <th data-sort="year" style="width:7%">연도</th>
+                <th data-sort="author" style="width:12%">저자</th>
+                <th data-sort="year" style="width:58px">연도</th>
                 <th data-sort="title">제목</th>
-                <th data-sort="journal" style="width:15%">학술지</th>
-                <th class="coll-col" style="width:15%">컬렉션</th>
+                <th data-sort="tr" class="tr-col" style="width:132px" title="영어 등 한국어가 아닌 논문의 한국어 번역 여부">번역</th>
+                <th data-sort="journal" style="width:11%">학술지</th>
+                <th class="coll-col" style="width:12%">컬렉션</th>
                 <th data-sort="index" class="idx-col" style="width:11%">등재</th>
                 <th data-sort="progress" style="width:110px">읽은 쪽</th>
                 <th data-sort="added" style="width:120px">추가일</th>

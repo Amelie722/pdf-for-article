@@ -85,6 +85,17 @@ export interface TranslationInfo {
   excludeRefs?: boolean;
 }
 
+/**
+ * 라이브러리에 보여 줄 번역의 실제 상태 (번역이 전혀 없으면 null).
+ * done: 다 했고 번역본 파일도 있음, missing: 다 했지만 파일이 없어짐(논문을 열면 저장된 번역으로 다시 만든다),
+ * running: 번역하는 중, stopped: 일부만 하고 멈춤
+ */
+export interface TranslationBrief {
+  state: 'done' | 'missing' | 'running' | 'stopped';
+  donePages: number;
+  totalPages: number;
+}
+
 /** 문장 하나의 원문·번역 위치 (하이라이트 연결용) */
 export interface SentenceLink {
   id: string;
