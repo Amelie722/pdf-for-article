@@ -61,6 +61,9 @@ function fakeCompleter(): Completer {
       if (prompt.includes('<paper_excerpt>') && prompt.includes('FAKEGLOSSARYFAIL')) throw new CompleteError('시험용 용어집 실패', '');
       if (prompt.includes('<sentences>') && prompt.includes('FAKEPAGEFAIL') && !g.testNoFail) throw new CompleteError('시험용 번역 실패', '');
       if (prompt.includes('<sentences>') && prompt.includes('FAKEEMPTY')) return { text: '{}', usage: null };
+      // 기다리면 풀리는 오류: globalThis.testBlock을 지우면 풀린다 ('limit' | 'network' | 'login')
+      const block = (globalThis as { testBlock?: string }).testBlock;
+      if (block) throw new CompleteError('시험용 막힘', block === 'limit' ? 'Claude usage limit reached' : block === 'login' ? 'Not logged in' : 'getaddrinfo ENOTFOUND');
       const m = prompt.match(/<sentences>\s*([\s\S]*?)\s*<\/sentences>/);
       if (!m) {
         await sleep(1500);

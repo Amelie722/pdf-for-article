@@ -267,6 +267,7 @@ async function makePdf(name, pages, lines, text, gap = 40) {
   await go('full');
   await ready();
   await win.click('#btn-translate');
+  await win.check('#translate-dialog[open] [name=reviewFirst]'); // 용어집을 확인하는 흐름
   await win.click('#translate-dialog[open] [data-act=prepare]');
   await win.click('#translate-dialog[open] [data-act=start]', { timeout: 40000 });
   await until(async (id) => (await window.api.translationInfo(id)).status === 'done', ids.full, 60000);

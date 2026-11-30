@@ -6,6 +6,7 @@ import { Channels } from '../shared/types';
 import { Db } from './db';
 import { modules } from './modules';
 import type { ModuleContext } from './modules/types';
+import { confirmQuit, guardClose } from './quit-guard';
 import { checkForUpdatesManually, setupUpdater } from './updater';
 
 // 데이터 폴더를 영문 이름으로 고정 (Windows: %APPDATA%\\PaperReader)
@@ -164,6 +165,8 @@ async function start(): Promise<void> {
     return p;
   });
 
+  ipcMain.handle(Channels.confirmQuit, () => confirmQuit(win));
+
   buildMenu();
 
   win = new BrowserWindow({
@@ -191,6 +194,7 @@ async function start(): Promise<void> {
   win.webContents.on('will-navigate', (e, url) => {
     if (!url.startsWith('file://')) e.preventDefault();
   });
+  guardClose(win);
   win.on('closed', () => (win = null));
   if (testDataDir && process.env.PAPER_READER_HIDDEN_WINDOW === '1') {
     // 숨긴 시험 창: 화면 밖에, 완전히 투명하게, 포커스를 받을 수 없게 띄운다 (쓰고 있는 화면·입력에 영향 없음).

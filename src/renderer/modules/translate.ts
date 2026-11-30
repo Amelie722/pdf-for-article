@@ -1,10 +1,8 @@
 // 3단계 번역 화면: [번역] → 본문 분석 → 용어집 확인·수정 → 쪽 단위 번역(진행률·취소·이어하기) → 원문·번역 나란히 보기.
 import { fmtTokens, fmtUsd } from '../../shared/pricing';
-import type { PDFDocumentProxy } from 'pdfjs-dist';
-import type { GlossaryEntry, TranslationInfo, TranslationStatus } from '../../shared/translation';
+import { holdText, type GlossaryEntry, type TranslationInfo, type TranslationStatus } from '../../shared/translation';
 import type { DocumentRecord } from '../../shared/types';
-import { openPdfCopy, reasonOf } from '../pdf-copy';
-import { extractForTranslation } from '../translate-extract';
+import { reasonOf } from '../pdf-copy';
 import { appConfirm, escapeHtml, showSheet, toast } from '../ui';
 import { isCovered, type Cover } from '../textfind';
 import type { RendererContext, RendererModule } from './types';
@@ -22,6 +20,7 @@ export const translateModule: RendererModule = {
     const body = dlg.querySelector<HTMLElement>('.tr-body')!;
     const actions = dlg.querySelector<HTMLElement>('.tr-actions')!;
     // 번역 일은 논문을 바꿔도 계속되므로, 화면의 상태는 모두 문서 ID에 묶는다:
+    // - 무엇을 할지는 main의 번역 줄이 정한다. 화면은 맡기고(queueTranslation) 상태를 보여 주기만 한다
     // - info: 지금 연 문서의 상태만 (다른 문서의 결과가 늦게 와도 넣지 않는다 → apply)
     // - dlgDoc: 번역 창이 어느 문서의 것인지. 창의 버튼은 "지금 연 문서"가 아니라 이 문서에 적용한다
     // - loadedFor: 번역본 보기에 불러온 문서
@@ -210,20 +209,29 @@ export const translateModule: RendererModule = {
       const s = Math.max(0, Math.round(ms / 1000));
       return s >= 3600 ? `${Math.floor(s / 3600)}시간 ${Math.floor((s % 3600) / 60)}분` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
     };
-    /** 본문 분석은 화면 쪽에서 하므로 여기서 따로 센다 (문서마다: 다른 논문을 보는 동안에도 계속된다) */
-    const analyzing = new Map<string, { page: number; total: number; startedAt: number }>();
+    /** 본문 분석 중이면 그 진행 */
+    const extractOf = (i: TranslationInfo | null) => (i?.live?.stage === 'extract' ? { page: i.live.sentDone, total: i.live.sentTotal || 1, startedAt: i.live.stageStartedAt } : undefined);
+    /** 줄에서 차례(또는 다시 시도할 때)를 기다리는 중 */
+    const isWaiting = (i: TranslationInfo | null) => !!i?.job && !i.job.running;
+    /** 맡기기 전의 예상 */
+    let estimate: (Awaited<ReturnType<typeof api.translationEstimate>> & { docId: string }) | null = null;
 
     const updateButton = () => {
       const i = info;
-      const extracting = analyzing.get(ctx.currentDoc()?.id ?? '');
-      const busy = !!extracting || (!!i && ['glossary', 'translating', 'rendering'].includes(i.status));
+      const extracting = extractOf(i);
+      const starting = !!i?.job?.running && !['glossary', 'translating', 'rendering'].includes(i.status);
+      const busy = starting || (!!i && ['glossary', 'translating', 'rendering'].includes(i.status));
       btn.classList.toggle('busy', busy);
       const pct = i ? Math.round(fraction(i) * 100) : 0;
       btn.style.setProperty('--pct', `${i?.status === 'translating' ? pct : 0}%`);
-      btn.classList.toggle('indeterminate', !!extracting || i?.status === 'glossary' || i?.status === 'rendering');
+      btn.classList.toggle('indeterminate', starting || i?.status === 'glossary' || i?.status === 'rendering');
       // 보기 전환(원문·나란히·한국어)과 헷갈리지 않게, 이 버튼은 "번역본"을 만드는 일만 가리킨다
       btn.querySelector('.lbl')!.textContent = extracting
         ? '분석 중…'
+        : isWaiting(i)
+          ? i!.job!.hold ? '번역 기다리는 중' : '번역 대기'
+        : starting
+          ? '번역 시작 중…'
         : !i || i.status === 'none'
           ? '번역본 만들기'
           : i.status === 'translating'
@@ -245,7 +253,7 @@ export const translateModule: RendererModule = {
 
     /** 단계 목록 + 막대 + 숫자 */
     const progressHtml = (i: TranslationInfo) => {
-      const extracting = analyzing.get(i.docId);
+      const extracting = extractOf(i);
       const stage = extracting ? 'extract' : i.status === 'glossary' ? 'glossary' : i.status === 'rendering' ? 'render' : i.status === 'translating' ? 'translate' : '';
       const order = ['extract', 'glossary', 'translate', 'render'];
       const idx = order.indexOf(stage);
@@ -302,21 +310,31 @@ export const translateModule: RendererModule = {
         .filter((e) => e.term)
         .map((e) => ({ term: e.term, ko: e.ko || e.term }));
     /** 남은 번역 예상: "9쪽 · 약 4분 · API 기준 약 $0.74" */
-    const estimateText = (i: TranslationInfo) => {
-      const e = i.estimate;
+    const estimateHtml = (e: { pages: number; minutes: number; usd: number; rough?: boolean } | null | undefined, more: boolean) => {
       if (!e || !e.pages) return '';
       const money = provider === 'cli' ? `구독 한도에서 차감 (API였다면 약 $${e.usd.toFixed(2)})` : `약 $${e.usd.toFixed(2)}`;
-      return `<div class="tr-estimate"><b>${i.donePages ? '남은 ' : ''}${e.pages}쪽 · 약 ${e.minutes}분</b><span>${money}</span></div>`;
+      return `<div class="tr-estimate"><b>${more ? '남은 ' : ''}${e.pages}쪽 · 약 ${e.minutes}분</b><span>${money}${e.rough ? ' · 쪽 수로 어림한 값' : ''}</span></div>`;
     };
+    const estimateText = (i: TranslationInfo) => estimateHtml(i.estimate, !!i.donePages);
+    const jobsButton = () => button('번역 작업 보기', 'jobs');
 
     const renderDialog = () => {
       const i = info;
       const doc = ctx.currentDoc();
       if (!i || !doc || i.docId !== doc.id) return;
       dlgDoc = i.docId;
-      if (analyzing.has(i.docId)) {
-        body.innerHTML = `<p>본문을 분석하고 있어요. 다른 논문을 보아도 계속돼요.</p>${progressHtml(i)}`;
-        actions.innerHTML = button('닫기', 'close', true);
+      if (isWaiting(i)) {
+        const { ahead, hold } = i.job!;
+        body.innerHTML = hold
+          ? `<p>${escapeHtml(holdText(hold))}</p>`
+          : `<p>번역을 기다리고 있어요${ahead ? ` (앞에 ${ahead}편)` : ''}. 한 편씩 차례로 번역하고, 차례가 되면 저절로 시작해요.</p>`;
+        if (i.donePages) body.innerHTML += `<p class="hint">이미 ${i.donePages}쪽을 번역했어요. 나머지 쪽만 이어서 번역해요.</p>`;
+        actions.innerHTML = button('기다리는 번역에서 빼기', 'cancel') + jobsButton() + '<span class="spacer"></span>' + (hold ? button('지금 다시 시도', 'retry') : '') + button('닫기', 'close', true);
+        return;
+      }
+      if (i.job?.running && !['glossary', 'translating', 'rendering'].includes(i.status)) {
+        body.innerHTML = `<p>본문을 분석하고 있어요. 다른 논문을 보거나 창을 최소화해도 계속돼요.</p>${progressHtml(i)}`;
+        actions.innerHTML = button('번역 멈추기', 'cancel') + jobsButton() + button('닫기', 'close', true);
         return;
       }
       const cost = provider === 'cli' ? '내 Claude 구독으로 번역해요 (구독 한도에서 차감).' : 'API 키로 번역해요 (쓴 만큼 결제).';
@@ -326,14 +344,16 @@ export const translateModule: RendererModule = {
       switch (i.status) {
         case 'none':
           html = `<p>레이아웃을 그대로 둔 <b>한국어 번역본</b>을 만들어 원문 옆에 나란히 보여 드려요.</p>
-            <ol class="tr-howto"><li>분야에 맞는 <b>용어집</b>을 먼저 만들어 보여 드려요</li><li>확인하시면 보고 있는 쪽부터 번역해요 (예상 시간·사용량도 그때 알려 드려요)</li></ol>
+            <p>시작하면 <b>용어집을 만들고 번역본까지 이어서</b> 해요. 다른 논문을 보거나 창을 최소화해도 계속되고, 끝나면 알려 드려요. 이미 맡긴 번역이 있으면 차례를 기다려요.</p>
+            ${estimate?.docId === i.docId ? estimateHtml(estimate, false) : ''}
             <label class="check"><input type="checkbox" name="excludeRefs" checked> 참고문헌 목록은 번역하지 않기</label>
+            <label class="check" title="켜면 용어집이 된 뒤 멈추고, 확인하고 고친 다음 번역을 시작합니다"><input type="checkbox" name="reviewFirst"> 용어집을 확인한 뒤 번역</label>
             <p class="hint">${cost} 저장 위치: 원본 옆 ${escapeHtml(doc.fileName.replace(/\.pdf$/i, ''))}(KO).pdf · 그림 속 이미지 글자는 아직 번역하지 않아요.</p>`;
-          acts = button('닫기', 'close') + button('용어집 만들기', 'prepare', true);
+          acts = button('닫기', 'close') + button('번역 시작', 'prepare', true);
           break;
         case 'glossary':
-          html = `<p>용어집을 만드는 중이에요. 다른 논문을 보아도 계속되고, 다 되면 알려 드려요.</p>${progress}`;
-          acts = button('닫기', 'close');
+          html = `<p>용어집을 만드는 중이에요. 다른 논문을 보거나 창을 최소화해도 계속돼요.</p>${progress}`;
+          acts = (i.job ? button('번역 멈추기', 'cancel') + jobsButton() : '') + button('닫기', 'close', true);
           break;
         case 'review':
           html = `<div class="tr-field"><label>분야</label><input name="field" value="${escapeHtml(i.field)}" placeholder="예: 교육공학, 컴퓨터교육, HCI">
@@ -347,7 +367,7 @@ export const translateModule: RendererModule = {
           break;
         case 'translating':
           html = `<p>번역 중이에요. 창을 닫아도 계속되고, 위쪽 버튼에 진행이 보여요. 끝난 쪽은 바로 나란히 보여요.</p>${progress}`;
-          acts = button('번역 멈추기', 'cancel') + button('닫기', 'close', true);
+          acts = button('번역 멈추기', 'cancel') + jobsButton() + button('닫기', 'close', true);
           break;
         case 'rendering':
           html = `<p>번역이 끝나 번역본 PDF를 만드는 중입니다…</p>${progress}`;
@@ -358,7 +378,7 @@ export const translateModule: RendererModule = {
           acts = button('번역 기록 지우기', 'delete') + '<span class="spacer"></span>' + button('닫기', 'close') + button('이어서 번역', 'resume', true);
           break;
         case 'error':
-          html = `<p>번역하지 못했습니다. 번역한 쪽은 저장돼 있어 이어서 할 수 있습니다.</p>${progress}<details><summary>자세히</summary><div class="tr-err">${escapeHtml(i.error ?? '')}</div></details>`;
+          html = `<p>번역하지 못했습니다. 번역한 쪽은 저장돼 있어 이어서 할 수 있습니다.</p>${estimateText(i)}${progress}<details><summary>자세히</summary><div class="tr-err">${escapeHtml(i.error ?? '')}</div></details>`;
           acts = button('번역 기록 지우기', 'delete') + '<span class="spacer"></span>' + button('닫기', 'close') + button('다시 시도', 'resume', true);
           break;
         case 'done':
@@ -379,7 +399,9 @@ export const translateModule: RendererModule = {
       const doc = ctx.currentDoc();
       if (!doc) return;
       provider = (await api.getSettings()).claudeProvider;
-      apply(await api.translationInfo(doc.id));
+      const i = await api.translationInfo(doc.id);
+      if (i.status === 'none') estimate = { ...(await api.translationEstimate(doc.id, isCurrent(doc.id) ? (viewer.pdf?.numPages ?? 0) : 0)), docId: doc.id };
+      apply(i);
     };
     /** 받은 상태를 화면에. 지금 연 문서의 것이 아니면 넣지 않는다 */
     const apply = (i: TranslationInfo) => {
@@ -402,25 +424,6 @@ export const translateModule: RendererModule = {
       if (!dlg.open) dlgDoc = null;
     });
 
-    /** 본문 분석. 화면의 PDF가 아니라 따로 연 사본을 읽으므로, 다른 논문을 열거나 라이브러리로 가도 끊기지 않는다 */
-    const analyze = async (docId: string, excludeRefs: boolean) => {
-      const startedAt = Date.now();
-      const show = (page: number, total: number) => {
-        analyzing.set(docId, { page, total, startedAt });
-        if (!isCurrent(docId)) return;
-        updateButton();
-        if (dlg.open) renderDialog();
-      };
-      show(0, 1);
-      let pdf: PDFDocumentProxy | null = null;
-      try {
-        pdf = await openPdfCopy(api, docId);
-        return await extractForTranslation(pdf, { excludeRefs }, show);
-      } finally {
-        analyzing.delete(docId);
-        void pdf?.destroy();
-      }
-    };
     /** 문서마다 한 번에 하나의 일만 (단추를 거듭 눌러 겹쳐 시작하지 않게). 실패하면 어느 문서의 무엇이 왜 안 됐는지 알린다 */
     const working = new Set<string>();
     const work = async (doc: DocumentRecord, what: string, job: () => Promise<void>) => {
@@ -463,41 +466,37 @@ export const translateModule: RendererModule = {
       if (!doc || doc.id !== dlgDoc || info?.docId !== doc.id) return dlg.close();
       const docId = doc.id;
       const now = info;
-      if (act === 'prepare' || (act === 'resume' && !now.glossary.length)) {
-        const excludeRefs = body.querySelector<HTMLInputElement>('[name=excludeRefs]')?.checked ?? now.excludeRefs ?? true;
-        await work(doc, '번역 준비를 하지 못했어요', async () => {
-          const pages = await analyze(docId, excludeRefs);
-          apply({ ...now, status: 'glossary', live: { stage: 'glossary', stageStartedAt: Date.now(), sentDone: 0, sentTotal: 0, currentPage: 0, etaMs: null } });
-          apply(await api.prepareTranslation(docId, pages, { excludeRefs }));
+      if (act === 'jobs') {
+        dlg.close();
+        bus.emit('translation:jobs', undefined);
+      } else if (act === 'retry') {
+        await api.retryTranslations();
+      } else if (act === 'prepare' || act === 'resume' || act === 'upgrade') {
+        const checked = (name: string) => body.querySelector<HTMLInputElement>(`[name=${name}]`)?.checked;
+        const reviewFirst = act === 'prepare' && !!checked('reviewFirst');
+        await work(doc, '번역을 맡기지 못했어요', async () => {
+          await focusHere(docId);
+          await api.queueTranslation([docId], act === 'prepare' ? { excludeRefs: checked('excludeRefs') ?? true, reviewFirst } : { upgrade: act === 'upgrade' });
+          if (!reviewFirst) closeFor(docId); // 진행은 위쪽 버튼과 번역 작업 표시에. 번역된 쪽은 바로 나란히 보인다
+          await refresh();
+          const ahead = isCurrent(docId) ? (info?.job?.ahead ?? 0) : 0;
+          if (ahead) toast({ title: '번역을 맡겼어요', text: `앞의 ${ahead}편이 끝나면 저절로 시작해요.`, kind: 'ok', actions: [{ label: '번역 작업 보기', run: () => bus.emit('translation:jobs', undefined) }], timeout: 8000 });
         });
-      } else if (act === 'start' || act === 'resume') {
-        const glossary = act === 'start' ? readGlossary() : now.glossary;
-        const field = act === 'start' ? (body.querySelector<HTMLInputElement>('[name=field]')?.value.trim() ?? '') : now.field;
+      } else if (act === 'start') {
+        const glossary = readGlossary();
+        const field = body.querySelector<HTMLInputElement>('[name=field]')?.value.trim() ?? '';
         await work(doc, '번역을 시작하지 못했어요', async () => {
           await focusHere(docId);
           await api.startTranslation(docId, glossary, field);
-          closeFor(docId); // 번역되는 쪽을 바로 볼 수 있게 창을 닫는다 (진행은 위쪽 버튼에)
+          closeFor(docId);
           await refresh();
-          await loadTranslation(docId);
         });
       } else if (act === 'regen') {
         // 분야를 바꿔 용어집 다시 만들기 (분석 결과는 그대로 쓴다)
         const field = body.querySelector<HTMLInputElement>('[name=field]')?.value.trim() ?? '';
         await work(doc, '용어집을 다시 만들지 못했어요', async () => {
           apply({ ...now, status: 'glossary', live: { stage: 'glossary', stageStartedAt: Date.now(), sentDone: 0, sentTotal: 0, currentPage: 0, etaMs: null } });
-          apply(await api.prepareTranslation(docId, [], { excludeRefs: now.excludeRefs ?? true, field, regenerate: true }));
-        });
-      } else if (act === 'upgrade') {
-        // 새 방식으로 다시 분석 → 예전 번역 다시 쓰기 → 남은 문장만 번역
-        await work(doc, '다시 번역하지 못했어요', async () => {
-          const pages = await analyze(docId, now.excludeRefs ?? true);
-          const up = await api.upgradeTranslation(docId, pages);
-          apply(up);
-          await focusHere(docId);
-          await api.startTranslation(docId, up.glossary, up.field);
-          closeFor(docId);
-          await refresh();
-          await loadTranslation(docId);
+          apply(await api.regenerateGlossary(docId, field));
         });
       } else if (act === 'cancel') {
         await api.cancelTranslation(docId);
@@ -513,33 +512,42 @@ export const translateModule: RendererModule = {
       }
     });
 
-    // 다른 논문을 보거나 라이브러리에 있을 때 용어집이 다 되거나 실패하면 알린다 (끝난 것은 Windows 알림이 있다)
+    // 다른 논문을 보거나 라이브러리에 있을 때 용어집이 다 되거나 번역이 끝나면 알린다. 실패는 무엇을 보고 있든 알린다
+    const goTo = (docId: string, label: string) => ({
+      label,
+      primary: true,
+      run: () =>
+        void (async () => {
+          const doc = (await api.listLibrary()).find((x) => x.doc.id === docId)?.doc;
+          if (!doc) return;
+          try {
+            await ctx.openPath(doc.path);
+          } catch (err) {
+            return void toast({ title: '논문을 열지 못했어요', text: reasonOf(err), kind: 'warn' });
+          }
+          bus.emit('translation:show', { docId, dialog: label !== '번역본 보기' });
+        })(),
+    });
     const lastStatus = new Map<string, TranslationStatus>();
     const tellElsewhere = async (i: TranslationInfo) => {
       const was = lastStatus.get(i.docId);
       lastStatus.set(i.docId, i.status);
       const ready = was === 'glossary' && i.status === 'review';
-      if (isCurrent(i.docId) || !(ready || (i.status === 'error' && was !== 'error'))) return;
+      const done = !!was && was !== 'done' && i.status === 'done';
+      if (isCurrent(i.docId) || !(ready || done)) return;
       const doc = (await api.listLibrary()).find((x) => x.doc.id === i.docId)?.doc;
       if (!doc) return;
       toast({
-        title: ready ? '용어집을 확인해 주세요' : '번역하지 못했어요',
-        text: ready ? `${doc.fileName} — 확인한 뒤 번역을 시작할 수 있어요.` : `${doc.fileName}: ${(i.error ?? '').split('\n')[0]}`,
-        kind: ready ? 'ok' : 'warn',
-        actions: [
-          {
-            label: ready ? '확인하러 가기' : '이 논문 열기',
-            primary: true,
-            run: () =>
-              void ctx.openPath(doc.path).then(
-                () => bus.emit('translation:show', { docId: doc.id, dialog: true }),
-                (err) => toast({ title: '논문을 열지 못했어요', text: reasonOf(err), kind: 'warn' }),
-              ),
-          },
-        ],
+        title: ready ? '용어집을 확인해 주세요' : '번역이 끝났어요',
+        text: ready ? `${doc.fileName} — 확인한 뒤 번역을 시작할 수 있어요.` : doc.fileName,
+        kind: 'ok',
+        actions: [goTo(i.docId, ready ? '확인하러 가기' : '번역본 보기')],
         timeout: 20000,
       });
     };
+    api.onTranslationFailure((f) => {
+      toast({ title: f.title, text: `${f.fileName}: ${f.why}`, kind: 'warn', actions: isCurrent(f.docId) ? undefined : [goTo(f.docId, '이 논문 열기')], timeout: 20000 });
+    });
 
     api.onTranslationEvent(async (i) => {
       void tellElsewhere(i).catch((err) => console.warn('[translate] 알리지 못함', err));
@@ -548,7 +556,8 @@ export const translateModule: RendererModule = {
       apply(i);
       refreshPendingMarks();
       // 쪽 하나가 끝날 때마다(또는 완료 시) 번역본을 다시 불러와 그 쪽을 바로 보여 준다
-      if ((i.donePages !== shownDone && i.donePages > 0) || (i.status === 'done' && was !== 'done')) {
+      // 번역을 시작할 때도 한 번 불러와, 아직 번역하지 않은 쪽을 '번역 대기'로 나란히 보여 준다
+      if ((i.donePages !== shownDone && i.donePages > 0) || (i.status === 'done' && was !== 'done') || (i.status === 'translating' && was !== 'translating')) {
         shownDone = i.donePages;
         await loadTranslation(i.docId).catch((err) => console.error('[translate] 번역본을 불러오지 못함', err));
       }

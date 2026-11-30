@@ -45,15 +45,54 @@ export interface GlossaryEntry {
 
 export type TranslationStatus = 'none' | 'glossary' | 'review' | 'translating' | 'rendering' | 'done' | 'canceled' | 'error';
 
+/** 번역을 맡길 때의 선택 */
+export interface TranslationJobOptions {
+  /** 참고문헌 목록은 번역하지 않음 (기본 true) */
+  excludeRefs?: boolean;
+  /** 용어집이 되면 멈추고, 사용자가 확인한 뒤 번역 (기본은 이어서 번역) */
+  reviewFirst?: boolean;
+  /** 사용자가 용어집을 확인함 */
+  approved?: boolean;
+  /** 새 방식으로 다시 분석해, 달라진 부분만 다시 번역 */
+  upgrade?: boolean;
+}
+
+/** 번역 줄 전체가 기다리는 이유. limit: 사용량 한도, network: 인터넷·서버, action: 사용자가 할 일이 있음(로그인 등) */
+export interface TranslationHold {
+  kind: 'limit' | 'network' | 'action';
+  why: string;
+  /** 저절로 다시 해 볼 시각 (ms). null이면 [지금 다시 시도]를 눌러야 한다 */
+  retryAt: number | null;
+}
+export function holdText(h: TranslationHold): string {
+  const when = h.retryAt ? `${new Date(h.retryAt).toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' })}에 저절로 다시 시도해요.` : '해결한 뒤 [지금 다시 시도]를 눌러 주세요.';
+  const what = h.kind === 'limit' ? 'Claude 사용량 한도에 걸려 기다리고 있어요.' : h.kind === 'network' ? '인터넷이나 Claude 서버 문제로 기다리고 있어요.' : h.why;
+  return `${what} ${when} 번역한 쪽은 저장돼 있어요.`;
+}
+
+/** 번역 작업 목록 (하고 있는 것이 맨 앞) */
+export interface TranslationJobs {
+  jobs: Array<{ docId: string; title: string; running: boolean; text: string; percent: number | null }>;
+  hold: TranslationHold | null;
+}
+
+/** 번역하지 못한 논문과 이유 (앱 안 알림용) */
+export interface TranslationFailure {
+  docId: string;
+  fileName: string;
+  title: string;
+  why: string;
+}
+
 /** 지금 하고 있는 단계 */
-export type TranslationStage = 'glossary' | 'translate' | 'render';
+export type TranslationStage = 'extract' | 'glossary' | 'translate' | 'render';
 
 /** 번역 중 실시간 진행 (작업 중일 때만) */
 export interface LiveProgress {
   stage: TranslationStage;
   /** 이 단계를 시작한 시각 (ms) */
   stageStartedAt: number;
-  /** 번역을 끝낸 문장 수 / 전체 번역할 문장 수 */
+  /** 번역을 끝낸 문장 수 / 전체 번역할 문장 수 (본문 분석 중에는 쪽 수) */
   sentDone: number;
   sentTotal: number;
   /** 지금 번역 중인 쪽 (1부터) */
@@ -77,6 +116,8 @@ export interface TranslationInfo {
   error?: string;
   usage: UsageTotal;
   live?: LiveProgress;
+  /** 번역 줄에 있으면: 하는 중인지, 앞에 몇 편이 있는지, 줄 전체가 기다리는 이유 */
+  job?: { running: boolean; ahead: number; hold: TranslationHold | null };
   /** 남은 번역의 예상 (실제 번역 기록으로 맞춘 대략값) */
   estimate?: { pages: number; sentences: number; chars: number; minutes: number; usd: number };
   /** 예전 추출 방식으로 번역함 (표 칸 번역 등 개선 전) */
@@ -88,11 +129,11 @@ export interface TranslationInfo {
 /**
  * 라이브러리에 보여 줄 번역의 실제 상태 (번역이 전혀 없으면 null).
  * glossary: 용어집을 만드는 중, review: 용어집이 다 돼서 사용자가 확인해야 시작함,
- * running: 번역하는 중, stopped: 멈춤(이어서 할 수 있음), failed: 실패(다시 할 수 있음),
+ * waiting: 번역 줄에서 차례를 기다림, running: 번역하는 중(준비 포함), stopped: 멈춤(이어서 할 수 있음), failed: 실패(다시 할 수 있음),
  * done: 다 했고 번역본 파일도 있음, missing: 다 했지만 파일이 없어짐(논문을 열면 저장된 번역으로 다시 만든다)
  */
 export interface TranslationBrief {
-  state: 'glossary' | 'review' | 'running' | 'stopped' | 'failed' | 'done' | 'missing';
+  state: 'waiting' | 'glossary' | 'review' | 'running' | 'stopped' | 'failed' | 'done' | 'missing';
   donePages: number;
   totalPages: number;
 }
@@ -128,6 +169,4 @@ export interface TranslateOptions {
   excludeRefs: boolean;
   /** 사용자가 정한 분야. 비우면 Claude가 판정 */
   field?: string;
-  /** 이미 용어집이 있어도 다시 만든다 (분야를 바꿨을 때) */
-  regenerate?: boolean;
 }

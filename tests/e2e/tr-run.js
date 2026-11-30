@@ -54,6 +54,7 @@ const check = (name, ok, detail = '') => {
   const t0 = Date.now();
   await win.click('#btn-translate');
   await win.waitForSelector('#translate-dialog[open]');
+  await win.check('#translate-dialog [name=reviewFirst]'); // 용어집을 확인하는 흐름
   await win.click('#translate-dialog [data-act=prepare]');
   // 용어집 단계: 단계 표시·움직이는 막대·경과 시간
   await until(() => /용어집 만들기/.test(document.querySelector('#translate-dialog .tr-steps li.now')?.textContent ?? ''), 30000).catch(() => {});

@@ -38,6 +38,8 @@ export interface BusEvents {
   /** 번역본을 오른쪽 보기에 불러옴 (문장 위치 포함) */
   'translation:loaded': { docId: string; links: SentenceLink[]; covers: Cover[] };
   /** 지금 연 문서의 번역 보기: 번역본이 있으면 나란히 보기로, dialog면 번역 창도 연다 (번역을 시작하지는 않음) */
+  /** 번역 작업 목록 열기 */
+  'translation:jobs': undefined;
   'translation:show': { docId: string; dialog: boolean };
   /** 번역본을 닫거나 지움 */
   'translation:cleared': undefined;

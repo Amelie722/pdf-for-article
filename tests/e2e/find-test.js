@@ -178,6 +178,7 @@ async function makePdfs() {
   await open(dense);
   check('다른 문서를 열면 찾기 막대가 닫힘', await win.isHidden('#find-bar'));
   await win.click('#btn-translate');
+  await win.check('#translate-dialog [name=reviewFirst]'); // 용어집을 확인하는 흐름
   await win.click('#translate-dialog [data-act=prepare]');
   await until(() => !!document.querySelector('#translate-dialog [name=glossary]'), null, 60000);
   await win.click('#translate-dialog [data-act=start]');

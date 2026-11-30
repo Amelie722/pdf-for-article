@@ -38,7 +38,7 @@
 - 여러 논문 질문(논문별 답 표, Elicit 방식): main `modules/compare.ts`(칸 = 논문 × 질문마다 따로 호출, 재료는 문서 MD에서 참고문헌 뺀 것, JSON {found, answer, pages, quote}), 화면 `modules/compare.ts`(라이브러리 `#lib-compare`·우클릭 → `compare:open`). 표는 `compare_*` 테이블에 저장. 시험은 가짜 Claude(`<question>`이 든 프롬프트에 가짜 답).
 - 이동 기록(뒤로·앞으로): `modules/history.ts`. "뛰어서 이동"하는 코드는 이동 직전에 bus `nav:record`를 보낸다(일반 스크롤은 기록 안 함). 패널(질문 표·메모 모음)에서 문서로 갈 때는 문서를 연 뒤에 패널을 닫는다 (열기가 남기는 기록과 같은 자리로 묶이게).
 - 본문에서 찾기(Ctrl+F): 계산은 `renderer/textfind.ts`(화면과 무관, 조각 목록 → 찾은 범위), 막대·표시·이동은 `modules/find.ts`. 정확한 위치는 `PageView.textDivs`(getTextContent의 items와 같은 순서)로 구한다. 번역본에 덮인 원문 판단은 `isCovered` 하나만 쓴다.
-- 사용자가 앱을 켜 둔 동안에는 `dist`를 다시 만들지 않는다: `PAPER_READER_DIST=<임시>/dist`로 빌드하고 `<임시>`에 package.json을 복사한 뒤 `PAPER_READER_APP_DIR=<임시>`로 시험한다 (지금은 find·print·translation-tag·doc-switch·tr-run·close·table·folder·markdown·compare·delete·lock·nav·ux·highlight-ko·zoom-undo·fit·select·collection-menu 시험만 지원).
+- 사용자가 앱을 켜 둔 동안에는 `dist`를 다시 만들지 않는다: `PAPER_READER_DIST=<임시>/dist`로 빌드하고 `<임시>`에 package.json을 복사한 뒤 `PAPER_READER_APP_DIR=<임시>`로 시험한다 (지금은 find·print·translation-tag·doc-switch·tr-run·close·table·folder·markdown·compare·delete·lock·nav·ux·highlight-ko·zoom-undo·fit·select·collection-menu·translate-queue·hidden-analysis 시험만 지원).
 - 인쇄(Ctrl+P): 화면 `modules/print.ts`가 PDF 원본을 쪽마다 인쇄 해상도로 새로 그려(`intent: 'print'`, 캔버스에 `alpha: false` 금지) main `modules/print.ts`에 넘기고, 숨은 창에서 `webContents.print`로 Windows 인쇄 창을 연다. 시험에서는 절대 실제 인쇄를 하지 않는다: 시험용 데이터 폴더면 코드가 막고, `PAPER_READER_FAKE_PRINT=<폴더>`면 같은 배치를 PDF로 뽑는다.
 - 번역 여부 표시: 언어는 `shared/language.ts`(문서 MD 전체의 한글 비율, `documents.lang`에 한 번 저장), 번역의 실제 상태는 `main/translation-state.ts`의 `listTranslations`(쪽 수·번역본 파일까지 확인) 하나만 쓴다. 켤 때 `resetInterrupted`가 중간에 끊긴 번역을 '멈춤'으로 바로잡는다.
 - 문서를 바꿔도 섞이지 않게: `showSheet` 창은 떠 있는 채로 다른 문서를 열 수 있고, 기다린 결과는 늦게 온다. 그래서
@@ -57,6 +57,11 @@
   - 가짜 Claude는 보낸 글을 `globalThis.testPrompts`에 남긴다. 가짜 번역문은 서로 같으므로 시험에서는 글만 비교하지 말고 ID·연결도 확인한다.
 - 두 보기(`#viewer`, `#viewer-ko`)의 `.page`는 pdf.js 기본 테두리(투명 9px)를 없앤다. 남아 있으면 글자 위치가 어긋나 번역본과 원문이 이어지지 않는다.
 - 우클릭 메뉴와 하위 메뉴는 `library.ts`의 `placeMenu`로 실제 크기를 재서 창 안에 놓는다(CSS의 `60vh` 같은 고정 비율만으로는 창 밖으로 잘리고 스크롤도 생기지 않는다). 글자 크기 설정(`zoom`)도 함께 계산한다. 새 컬렉션은 목록 맨 끝에 놓이므로 만든 뒤 보이게 스크롤한다. 시험은 목록에 있는지가 아니라 `elementFromPoint`로 정말 보이고 누를 수 있는지 확인한다.
+- 번역 줄: main `translation-queue.ts`가 맡긴 번역(`translation_jobs`)을 한 번에 한 편씩 분석 → 용어집 → 쪽 번역 → 번역본까지 잇는다(`modules/translate.ts`의 `runJob`). 화면은 `queueTranslation`으로 맡기고 상태를 보여 주기만 한다. 작업 목록은 화면 `modules/translate-jobs.ts`(`#btn-jobs`).
+  - 용어집에서 멈추는 것은 `reviewFirst`(기본 꺼짐)일 때만. 앱을 다시 켜면 줄에 남은 것은 저절로 이어서 하고, 사용자가 멈춘 것은 하지 않는다.
+  - 오류는 `holdKindOf`로 가른다: 한도(30분마다 하루)·네트워크(1·3·10분 뒤, 그 뒤 30분마다)는 줄 전체가 기다렸다가 저절로 다시, 로그인·모델 같은 것은 눌러야 다시, 그 밖은 그 논문만 실패하고 다음으로. 기다리면 풀리는 오류에서 쪽을 끝난 것으로 저장하지 않는다. 답이 8분 동안 전혀 없으면 끊고 다시 한다.
+  - 본문 분석은 화면에 계산만 맡긴다(`page-analysis.ts`). 창을 숨기면(최소화) `requestAnimationFrame`이 멈춰 pdf.js의 그리기도 멈추므로, 분석하는 동안 `setBackgroundThrottling(false)`로 둔다. Playwright로 켠 창은 늘 활성 상태로 흉내 내져 이 문제가 드러나지 않는다 → `hidden-analysis-test.js`처럼 Playwright 없이, 고치기 전 동작과 견주어 시험한다.
+  - 끄기 전 확인은 `quit-guard.ts`(시험에서는 `PAPER_READER_ASK_QUIT=1`일 때만).
 
 ## 로드맵
 1. (완료 v0.1.0) 리더, 하이라이트·메모, 모아보기

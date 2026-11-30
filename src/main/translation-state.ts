@@ -17,6 +17,9 @@ function totalOf(db: Db, docId: string, size: number): number {
   return total;
 }
 
+/** 번역 줄이 지금 하고 있는 논문 (없으면 '') */
+export const activeTranslation = { docId: '' };
+
 const STATE: Partial<Record<TranslationStatus, TranslationBrief['state']>> = {
   glossary: 'glossary',
   review: 'review',
@@ -26,7 +29,7 @@ const STATE: Partial<Record<TranslationStatus, TranslationBrief['state']>> = {
   error: 'failed',
 };
 
-/** 번역을 시작한 문서들의 상태. 여기 없으면 번역 안 됨 */
+/** 번역을 시작했거나 맡긴 문서들의 상태. 여기 없으면 번역 안 됨 */
 export function listTranslations(db: Db): Map<string, TranslationBrief> {
   const out = new Map<string, TranslationBrief>();
   for (const r of db.all<{ doc_id: string; status: TranslationStatus; out_path: string; size: number; done: number }>(
@@ -40,6 +43,12 @@ export function listTranslations(db: Db): Map<string, TranslationBrief> {
     }
     const state = STATE[r.status];
     if (state) out.set(r.doc_id, { state, donePages: r.done, totalPages: totalOf(db, r.doc_id, r.size) });
+  }
+  // 맡긴 번역: 차례를 기다리면 '대기', 하고 있는데 아직 기록이 없으면(본문 분석 중) '번역 중'
+  for (const j of db.all<{ doc_id: string }>('SELECT doc_id FROM translation_jobs')) {
+    const cur = out.get(j.doc_id);
+    if (j.doc_id !== activeTranslation.docId) out.set(j.doc_id, { donePages: 0, totalPages: 0, ...cur, state: 'waiting' });
+    else if (cur?.state !== 'glossary' && cur?.state !== 'running') out.set(j.doc_id, { donePages: 0, totalPages: 0, ...cur, state: 'running' });
   }
   return out;
 }

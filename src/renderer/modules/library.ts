@@ -36,7 +36,7 @@ const trState = (it: LibraryItem): TrState | null => {
   return it.translation?.state ?? (it.language === 'foreign' ? 'none' : null);
 };
 /** 정렬 순서: 번역 안 됨 → 할 일이 있는 것(확인·실패·파일 없음·멈춤) → 하는 중 → 번역됨 */
-const TR_ORDER: Record<TrState, string> = { none: '1', review: '2', failed: '3', missing: '4', stopped: '5', glossary: '6', running: '7', done: '8' };
+const TR_ORDER: Record<TrState, string> = { none: '1', review: '2', failed: '3', missing: '4', stopped: '5', waiting: '6', glossary: '7', running: '8', done: '9' };
 /** 거르기 묶음 */
 const TR_GROUP = (s: TrState) => (s === 'none' || s === 'done' ? s : 'partial');
 const trHtml = (it: LibraryItem) => {
@@ -45,10 +45,11 @@ const trHtml = (it: LibraryItem) => {
   const n = it.translation?.totalPages ? ` ${it.translation.donePages}/${it.translation.totalPages}쪽` : '';
   const labels: Record<TrState, [string, string]> = {
     none: ['번역 안 됨', '눌러서 논문을 열고 번역본 만들기 (바로 시작하지 않고, 예상 시간·사용량을 먼저 보여 줍니다)'],
+    waiting: ['번역 대기', '맡겨 둔 번역입니다. 앞의 논문이 끝나면 저절로 시작합니다. 눌러서 열기'],
     glossary: ['용어집 만드는 중', '다른 논문을 보아도 계속됩니다. 눌러서 열기'],
     review: ['용어집 확인 필요', '용어집이 다 됐습니다. 눌러서 확인하면 번역을 시작할 수 있습니다 (저절로 시작하지 않음)'],
     failed: [`번역 실패${n}`, '눌러서 이유를 보고 다시 시도하기 (번역한 쪽은 저장돼 있고, 바로 시작하지 않습니다)'],
-    running: [`번역 중${n}`, '눌러서 진행 상황과 지금까지 번역된 쪽 보기'],
+    running: [it.translation?.totalPages ? `번역 중${n}` : '번역 준비 중', '눌러서 진행 상황과 지금까지 번역된 쪽 보기'],
     stopped: [`번역 멈춤${n}`, '번역하다 멈췄습니다. 눌러서 열고 이어서 번역하기 (바로 시작하지 않습니다)'],
     missing: ['번역 파일 없음', '번역은 했지만 번역본 파일이 없어졌습니다. 누르면 저장된 번역으로 다시 만듭니다 (사용량이 들지 않음)'],
     done: ['✓ 번역됨', '눌러서 원문과 한국어 번역본을 나란히 보기'],
@@ -942,7 +943,7 @@ export const libraryModule: RendererModule = {
     // 번역이 진행되거나 끝나거나 지워지면 바로. 글자가 들어올 때마다 오는 알림에는 다시 그리지 않는다
     const lastTr = new Map<string, string>();
     api.onTranslationEvent((i) => {
-      const key = `${i.status}|${i.donePages}`;
+      const key = `${i.status}|${i.donePages}|${i.job ? i.job.running : ''}`;
       if (lastTr.get(i.docId) === key) return;
       lastTr.set(i.docId, key);
       void reload();

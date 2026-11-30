@@ -110,6 +110,7 @@ const launch = async () => {
   await win.waitForTimeout(800);
   const before = await t.info(ids.en);
   check('누른 것만으로는 용어집도 번역도 시작하지 않음 / 문서 화면 버튼은 "번역본 만들기", 보기 전환은 숨김', before.status === 'none' && !before.live && (await win.textContent('#btn-translate .lbl')) === '번역본 만들기' && (await win.isHidden('.split-toggle')), before.status);
+  await win.check('#translate-dialog [name=reviewFirst]'); // 용어집을 확인하는 흐름
   await win.click('#translate-dialog [data-act=prepare]');
   await t.until(() => !!document.querySelector('#translate-dialog [name=glossary]'));
   check('시작 전에 기존 예상(쪽·시간·사용량) 확인 창을 거침', /쪽 · 약 \d+분/.test(await win.textContent('#translate-dialog .tr-estimate')), await win.textContent('#translate-dialog .tr-estimate'));
@@ -132,6 +133,7 @@ const launch = async () => {
   // ---- 멈춤 ----
   await t.clickTag(ids.en2);
   await win.waitForSelector('#translate-dialog[open] [data-act=prepare]');
+  await win.check('#translate-dialog [name=reviewFirst]'); // 용어집을 확인하는 흐름
   await win.click('#translate-dialog [data-act=prepare]');
   await t.until(() => !!document.querySelector('#translate-dialog [name=glossary]'));
   await win.click('#translate-dialog [data-act=start]');

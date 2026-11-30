@@ -228,6 +228,7 @@ const lock = (file) =>
 
   // ---- 번역본 (가짜 번역) ----
   await win.click('#btn-translate');
+  await win.check('#translate-dialog [name=reviewFirst]'); // 용어집을 확인하는 흐름
   await win.click('#translate-dialog [data-act=prepare]');
   await until(() => !!document.querySelector('#translate-dialog [name=glossary]'), null, 60000);
   await win.click('#translate-dialog [data-act=start]');

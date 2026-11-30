@@ -221,6 +221,13 @@ const MIGRATIONS: string[] = [
      created_at TEXT NOT NULL,
      PRIMARY KEY (doc_id, key)
    );`,
+  // v17: 번역 줄 — 맡긴 번역을 한 편씩 끝까지, 앱을 다시 켜도 이어서 (끝나거나 멈추면 지운다)
+  `CREATE TABLE translation_jobs (
+     doc_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+     sort INTEGER NOT NULL,
+     options TEXT NOT NULL DEFAULT '{}',
+     created_at TEXT NOT NULL
+   );`,
 ];
 
 export class Db {

@@ -19,6 +19,7 @@ const check = (n, ok, d = '') => (results.push(ok), console.log(ok ? 'PASS' : 'F
   await win.waitForTimeout(1500);
   if (await win.isVisible('#paper-dialog[open]')) await win.click('#paper-dialog button[value=later]');
   await win.click('#btn-translate');
+  await win.check('#translate-dialog [name=reviewFirst]'); // 용어집을 확인하는 흐름
   await win.click('#translate-dialog [data-act=prepare]');
   await until(() => !!document.querySelector('#translate-dialog [name=glossary]'));
   await win.click('#translate-dialog [data-act=start]');

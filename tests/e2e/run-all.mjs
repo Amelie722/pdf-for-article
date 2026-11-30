@@ -136,6 +136,13 @@ results.push(run('하이라이트 번역', 'highlight-ko-test.js', [project, joi
 mkdirSync(join(work, 'collmenu'), { recursive: true });
 results.push(run('새 컬렉션이 보이는지', 'collection-menu-test.js', [project, join(work, 'collmenu')]));
 
+// 23) 번역이 끊기지 않고 차례로 끝까지
+mkdirSync(join(work, 'trq'), { recursive: true });
+results.push(run('번역 줄 세우기', 'translate-queue-test.js', [project, join(work, 'trq')]));
+
+// 24) 창을 숨겨도 번역용 분석이 이어지는지 (Playwright 없이)
+results.push(run('창을 숨긴 채 분석', 'hidden-analysis-test.js', [project, join(work, 'hidden')]));
+
 console.log('\n=== 요약 ===');
 for (const r of results) console.log(`${r.ok ? '통과' : '실패'}  ${r.name}`);
 const failed = results.filter((r) => !r.ok).length;

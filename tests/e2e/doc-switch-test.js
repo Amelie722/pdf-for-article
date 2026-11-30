@@ -85,6 +85,7 @@ async function makePdf(name, pages, word) {
   const prepare = async () => {
     await labelIs(/번역본 만들기/);
     await win.click('#btn-translate');
+    await win.check('#translate-dialog[open] [name=reviewFirst]'); // 용어집을 확인하는 흐름
     await win.click('#translate-dialog[open] [data-act=prepare]');
   };
   const dlgOpen = (id) => win.evaluate((x) => document.getElementById(x).open, id);

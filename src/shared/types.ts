@@ -1,5 +1,5 @@
 import type { DocLanguage } from './language';
-import type { GlossaryEntry, OpenedTranslation, TPage, TranslateOptions, TranslationBrief, TranslationInfo } from './translation';
+import type { GlossaryEntry, OpenedTranslation, TPage, TranslationBrief, TranslationFailure, TranslationInfo, TranslationJobOptions, TranslationJobs } from './translation';
 import type { CollectionFolder, CollectionFolderEvent, FolderPreview } from './folders';
 import type { DocLanguage as Lang } from './language';
 import type { MarkdownResult, MarkdownSource, MarkdownState, MarkdownSummary } from './markdown';
@@ -78,6 +78,17 @@ export interface SnippetRequest extends SnippetPart {
   /** false면 저장된 번역과 이미 하고 있는 번역만 쓴다 (없으면 null) */
   allowClaude: boolean;
 }
+/** 본문 분석을 맡김 (main → 화면) */
+export interface AnalyzeRequest {
+  id: number;
+  docId: string;
+  excludeRefs: boolean;
+}
+export type AnalyzeReport =
+  | { id: number; type: 'progress'; page: number; total: number }
+  | { id: number; type: 'done'; pages: TPage[] }
+  | { id: number; type: 'error'; error: string };
+
 export interface SnippetResult {
   ko: string;
   /** saved: 전체 번역의 문장, cache: 전에 옮긴 같은 글, claude: 이번에 옮김 */
@@ -515,19 +526,34 @@ export interface Api {
 
   // 3단계: 논문 번역
   translationInfo(docId: string): Promise<TranslationInfo>;
-  /** 추출한 쪽·블록을 넘기면 용어집을 만들어 돌려준다 (status: review) */
-  prepareTranslation(docId: string, pages: TPage[], opts: TranslateOptions): Promise<TranslationInfo>;
   /** 용어집을 확정하고 번역 시작 (이미 번역한 쪽은 건너뜀). 진행은 onTranslationEvent로 */
   startTranslation(docId: string, glossary: GlossaryEntry[], field: string): Promise<void>;
   cancelTranslation(docId: string): Promise<void>;
   /** 지금 보고 있는 쪽을 알려 그 쪽부터 번역하게 한다 */
   focusTranslation(docId: string, page: number): Promise<void>;
   /** 번역본 PDF와 문장 위치 */
+  /** 번역을 맡긴다: 한 편씩 차례로, 분석부터 번역본까지 이어서 한다 (reviewFirst면 용어집까지) */
+  queueTranslation(docIds: string[], options: TranslationJobOptions): Promise<void>;
+  /** 분야를 바꿔 용어집만 다시 만든다 (용어집을 확인하는 중에) */
+  regenerateGlossary(docId: string, field: string): Promise<TranslationInfo>;
+  /** 맡기기 전의 예상. 아직 분석하지 않았으면 쪽 수로 어림한다 */
+  translationEstimate(docId: string, pageCount: number): Promise<TranslationInfo['estimate'] & { rough: boolean }>;
+  translationJobs(): Promise<TranslationJobs>;
+  moveTranslation(docId: string, by: -1 | 1): Promise<void>;
+  /** 기다리지 않고 지금 다시 시도 */
+  retryTranslations(): Promise<void>;
+  onTranslationJobs(cb: (jobs: TranslationJobs) => void): void;
+  onTranslationFailure(cb: (f: TranslationFailure) => void): void;
+  /** 화면이 본문 분석을 맡을 준비가 됨. 지난번에 남아 이어서 할 번역의 수를 돌려준다 */
+  translationReady(): Promise<number>;
+  onAnalyzeRequest(cb: (r: AnalyzeRequest) => void): void;
+  reportAnalysis(report: AnalyzeReport): Promise<void>;
+  /** 번역 중에 앱을 끄려고 함 → 물어보고 confirmQuit */
+  onAskQuit(cb: () => void): void;
+  confirmQuit(): Promise<void>;
   openTranslation(docId: string): Promise<OpenedTranslation | null>;
   /** 번역 기록·번역본 삭제 */
   deleteTranslation(docId: string): Promise<void>;
-  /** 새 추출 방식으로 다시 번역할 준비: 예전 번역에서 글이 같은 문장은 그대로 다시 쓰고, 새로 생긴 문장만 남긴다 */
-  upgradeTranslation(docId: string, pages: TPage[]): Promise<TranslationInfo>;
   onTranslationEvent(cb: (info: TranslationInfo) => void): void;
   clearChat(docId: string): Promise<void>;
   /** 답변은 onAskEvent로 조금씩 온다 */
@@ -631,13 +657,24 @@ export const Channels = {
   docUsage: 'usage:doc',
   usageSummary: 'usage:summary',
   translationInfo: 'translate:info',
-  prepareTranslation: 'translate:prepare',
+  queueTranslation: 'translate:queue',
+  regenerateGlossary: 'translate:regenerate-glossary',
+  translationEstimate: 'translate:estimate',
+  translationJobs: 'translate:jobs',
+  moveTranslation: 'translate:move',
+  retryTranslations: 'translate:retry',
+  translationJobsEvent: 'translate:jobs-event',
+  translationFailureEvent: 'translate:failure-event',
+  translationReady: 'translate:ready',
+  analyzeEvent: 'translate:analyze-event',
+  reportAnalysis: 'translate:analysis-report',
+  askQuitEvent: 'app:ask-quit-event',
+  confirmQuit: 'app:confirm-quit',
   startTranslation: 'translate:start',
   cancelTranslation: 'translate:cancel',
   focusTranslation: 'translate:focus',
   openTranslation: 'translate:open',
   deleteTranslation: 'translate:delete',
-  upgradeTranslation: 'translate:upgrade',
   translationEvent: 'translate:event',
   clearChat: 'ask:clear',
   ask: 'ask:send',
