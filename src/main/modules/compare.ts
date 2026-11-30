@@ -193,7 +193,7 @@ export const compareModule: MainModule = {
         const b = await bodyOf(x.docId);
         if (!b) {
           const d = docInfo(x.docId);
-          missing.set(x.docId, { docId: x.docId, title: d.title, reason: d.md === 'notext' ? '글자가 없는 PDF(스캔본)' : 'MD 파일이 아직 없음' });
+          missing.set(x.docId, { docId: x.docId, title: d.title, reason: d.md === 'notext' ? '글자가 없는 PDF(스캔본)' : d.md === 'error' ? 'PDF를 글로 바꾸지 못함' : '아직 글로 바꾸지 않음 (다시 물으면 바꿉니다)' });
           continue;
         }
         chars += b.text.length + x.question.length + SYSTEM.length;
@@ -227,7 +227,7 @@ export const compareModule: MainModule = {
             const body = await bodyOf(x.docId);
             if (!body) {
               const d = docInfo(x.docId);
-              const cell: CompareCell = { ...base, status: 'skipped', error: d.md === 'notext' ? '글자가 없는 PDF(스캔본)라 물을 수 없습니다' : 'MD 파일이 아직 없습니다' };
+              const cell: CompareCell = { ...base, status: 'skipped', error: d.md === 'notext' ? '글자가 없는 PDF(스캔본)라 물을 수 없습니다' : d.md === 'error' ? 'PDF를 글로 바꾸지 못했습니다' : '아직 글로 바꾸지 않았습니다. [다시]를 누르면 바꾼 뒤 묻습니다' };
               saveCell(cell);
               emit({ sessionId, cell, done: ++done, total, running: true });
               continue;

@@ -27,7 +27,7 @@ const lock = (file, seconds) =>
 (async () => {
   const app = await electron.launch({
     executablePath: path.join(project, 'node_modules/electron/dist/electron.exe'),
-    args: [project],
+    args: [process.env.PAPER_READER_APP_DIR || project],
     env: { ...process.env, PAPER_READER_DATA_DIR: path.join(work, 'data'), PAPER_READER_HIDDEN_WINDOW: '1', PAPER_READER_FAKE_CLAUDE: '1' },
   });
   const win = await app.firstWindow();

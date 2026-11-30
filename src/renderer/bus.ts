@@ -15,6 +15,14 @@ export interface BusEvents {
   'document:updated': { doc: DocumentRecord };
   /** 논문 판정·서지가 바뀜 */
   'paper:changed': { docId: string; paper: PaperMeta };
+  /** 서지 창에서 [적용]한 일(서지 저장·이름 변경·폴더 이동)이 모두 끝남 */
+  'paper:applied': { docId: string };
+  /** 이 문서들의 MD가 꼭 필요함: 없는 것만 먼저 만들고, 다 되면(실패한 것 포함) done을 부른다 */
+  'markdown:need': { docIds: string[]; progress: (done: number, total: number) => void; done: () => void };
+  /** 폴더 컬렉션 동작. link에서 collectionId가 null이면 폴더로 새 컬렉션 만들기 */
+  'folder:action': { action: 'link' | 'open' | 'rescan' | 'empty' | 'unread' | 'unlink'; collectionId: string | null };
+  /** 라이브러리에서 이 컬렉션을 보여 준다 (목록을 다시 읽음) */
+  'library:select': { collectionId: string };
   /** 선택한 문장으로 Claude에게 질문 시작 */
   'ask:quote': { text: string; page: number };
   /** 라이브러리 목록을 다시 읽어야 함 */

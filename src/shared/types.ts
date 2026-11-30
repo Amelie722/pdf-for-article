@@ -1,5 +1,7 @@
 import type { DocLanguage } from './language';
 import type { GlossaryEntry, OpenedTranslation, TPage, TranslateOptions, TranslationBrief, TranslationInfo } from './translation';
+import type { CollectionFolder, CollectionFolderEvent, FolderPreview } from './folders';
+import type { DocLanguage as Lang } from './language';
 import type { MarkdownResult, MarkdownSource, MarkdownState, MarkdownSummary } from './markdown';
 import type { PrintInfo, PrintOptions, PrintResult, PrintSheet, PrintSide } from './print';
 import type { CompareDetail, CompareEstimate, CompareEvent, CompareQuestion, CompareSession } from './compare';
@@ -160,6 +162,8 @@ export interface Collection {
   name: string;
   parentId: string | null;
   sort: number;
+  /** 연결한 PC 폴더 (폴더 컬렉션이 아니면 null) */
+  folder: CollectionFolder | null;
 }
 
 export interface LibraryItem {
@@ -327,6 +331,7 @@ export interface Api {
   getInitialPath(): Promise<string | null>;
   onOpenPath(cb: (path: string) => void): void;
   onDownloadArrived(cb: (e: DownloadArrived) => void): void;
+  onCollectionFolderEvent(cb: (e: CollectionFolderEvent) => void): void;
   /** 읽던 자리 저장 (쪽, 전체 쪽 수). 안 읽은 문서는 읽는 중이 된다 */
   setReadingPosition(docId: string, page: number, pageCount: number): Promise<void>;
   setReadStatus(docIds: string[], status: ReadStatus): Promise<void>;
@@ -362,7 +367,20 @@ export interface Api {
   /** 하위 컬렉션도 함께 지운다. 논문 파일은 지우지 않는다. */
   deleteCollection(id: string): Promise<void>;
   addToCollection(collectionId: string, docIds: string[]): Promise<void>;
-  removeFromCollection(collectionId: string, docIds: string[]): Promise<void>;
+  /** kept: 연결된 폴더에 파일이 있어 빼지 않은 수 (폴더 컬렉션) */
+  removeFromCollection(collectionId: string, docIds: string[]): Promise<{ kept: number }>;
+  /** 폴더 고르기 창을 띄우고 안의 PDF를 센다 (아직 연결하지 않음). collectionId가 null이면 새 컬렉션용. 취소하면 null */
+  pickCollectionFolder(collectionId: string | null): Promise<FolderPreview | null>;
+  /** 컬렉션에 폴더를 연결하고(이미 있으면 바꾸고) 뒤에서 읽기 시작한다. null이면 폴더 이름으로 새 컬렉션을 만든다 */
+  linkCollectionFolder(collectionId: string | null, path: string, includeSub: boolean): Promise<Collection>;
+  unlinkCollectionFolder(collectionId: string): Promise<void>;
+  /** applyEmpty: 한꺼번에 비어 보여 멈춰 둔 것을 정말 비운 것으로 보고 뺀다 */
+  rescanCollectionFolder(collectionId: string, applyEmpty: boolean): Promise<void>;
+  openCollectionFolder(collectionId: string): Promise<void>;
+  /** 폴더에서 들어왔고 아직 논문인지 판정하지 않은 문서 */
+  undetectedFolderDocs(): Promise<string[]>;
+  /** 기록된 위치에 PDF가 없는 문서 */
+  missingDocuments(): Promise<string[]>;
   /**
    * 라이브러리에서 삭제. 하이라이트·메모·대화·번역 기록은 남겨 두고 목록에서만 숨긴다 (restoreDocuments로 되살림,
    * 같은 PDF를 다시 넣어도 되살아남). trashFiles면 PDF와 번역본 파일을 Windows 휴지통으로 보낸다 (영구 삭제 아님).
@@ -411,7 +429,10 @@ export interface Api {
 
   // 문서 → Markdown (쪽·절을 살린 글 파일. 여러 논문 비교용 재료)
   /** MD를 (다시) 만들어야 하는 논문 */
-  markdownPending(): Promise<string[]>;
+  markdownPending(docIds?: string[]): Promise<string[]>;
+  /** 언어를 아직 모르고 MD도 만들지 않을 문서 */
+  languagePending(): Promise<string[]>;
+  saveLanguage(docId: string, lang: Lang): Promise<void>;
   /** 변환할 PDF 내용과 서지 */
   markdownSource(docId: string): Promise<MarkdownSource>;
   /** 화면에서 만든 MD를 PDF 옆에 쓴다 (글자 없음·실패도 기록) */
@@ -512,6 +533,14 @@ export const Channels = {
   deleteCollection: 'library:delete-collection',
   addToCollection: 'library:add-to-collection',
   removeFromCollection: 'library:remove-from-collection',
+  pickCollectionFolder: 'folders:pick',
+  linkCollectionFolder: 'folders:link',
+  unlinkCollectionFolder: 'folders:unlink',
+  rescanCollectionFolder: 'folders:rescan',
+  openCollectionFolder: 'folders:open',
+  undetectedFolderDocs: 'folders:undetected',
+  collectionFolderEvent: 'folders:event',
+  missingDocuments: 'documents:missing',
   revealDocument: 'library:reveal',
   relocateDocument: 'documents:relocate',
   deleteDocuments: 'library:delete-documents',
@@ -539,6 +568,8 @@ export const Channels = {
   duplicateGroups: 'duplicates:groups',
   dismissDuplicate: 'duplicates:dismiss',
   markdownPending: 'markdown:pending',
+  languagePending: 'markdown:language-pending',
+  saveLanguage: 'markdown:save-language',
   markdownSource: 'markdown:source',
   saveMarkdown: 'markdown:save',
   followMarkdown: 'markdown:follow',

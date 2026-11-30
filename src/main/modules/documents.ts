@@ -3,9 +3,11 @@ import { dialog } from 'electron';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { basename, dirname, extname, join, resolve } from 'node:path';
+import { basename, dirname, extname, join, parse, resolve } from 'node:path';
+import { isInFolder } from '../../shared/folders';
 import { Channels, DocumentRecord, OpenedFile } from '../../shared/types';
 import type { Db } from '../db';
+import { isDriveThere, isGone } from '../folder-scan';
 import { readPdf } from '../read-pdf';
 import { getSetting } from '../settings-store';
 import type { MainModule } from './types';
@@ -60,7 +62,8 @@ export async function hasSameContent(path: string, docId: string): Promise<boole
 
 /**
  * 기록된 위치에 파일이 없으면 같은 내용의 파일을 가까운 곳에서 찾아 위치를 고친다.
- * 찾는 곳: 같은 폴더의 번호 없는 이름("이름 (2).pdf" → "이름.pdf"), 논문 폴더의 같은 이름·번호 없는 이름.
+ * 찾는 곳: 같은 폴더의 번호 없는 이름("이름 (2).pdf" → "이름.pdf"), 논문 폴더의 같은 이름·번호 없는 이름,
+ * 폴더 컬렉션에 있는 같은 문서(드라이브가 잠깐 빠진 것이면 위치를 바꾸지 않는다).
  * (논문 폴더로 옮길 때 같은 파일이 이미 있어 "(2)"가 붙은 사본이 생기고, 그 사본을 지우면 기록만 남는 일이 있었다)
  * 내용이 같은 파일만 받아들인다. 찾으면 새 기록, 못 찾으면 null.
  */
@@ -71,7 +74,12 @@ export async function relocateDocument(db: Db, docId: string): Promise<DocumentR
   const ext = extname(row.path);
   const unnumbered = row.file_name.replace(new RegExp(`\\s\\(\\d+\\)${ext.replace('.', '\\.')}$`, 'i'), ext);
   const folder = getSetting(db, 'paperFolder');
-  const candidates = [join(dirname(row.path), unnumbered), ...(folder ? [join(folder, row.file_name), join(folder, unnumbered)] : [])];
+  const linked = db.all<{ path: string; rel: string }>(
+    'SELECT l.path, f.rel FROM collection_folder_files f JOIN collection_folders l ON l.collection_id = f.collection_id WHERE f.doc_id = ?',
+    [docId],
+  );
+  const inFolders = linked.length && (await isDriveThere(row.path)) ? linked.map((f) => join(f.path, f.rel)) : [];
+  const candidates = [join(dirname(row.path), unnumbered), ...(folder ? [join(folder, row.file_name), join(folder, unnumbered)] : []), ...inFolders];
   for (const c of candidates) {
     if (c.toLowerCase() === row.path.toLowerCase() || !existsSync(c)) continue;
     if (await hasSameContent(c, docId)) {
@@ -115,6 +123,35 @@ export async function openDocument(db: Db, path: string): Promise<OpenedFile> {
   return { doc: toRecord(row), data: new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength) };
 }
 
+/**
+ * 폴더 컬렉션에서 찾은 파일로 문서의 위치를 고쳐도 되는지: 기록된 위치에 파일이 정말 없을 때만.
+ * 드라이브가 빠져 안 보이는 것은 없는 것이 아니다. 단 [다시 연결]로 바꾸기 전의 폴더(prevRoot) 안이었으면 고친다.
+ */
+export async function canMoveRecord(db: Db, docId: string, prevRoot: string): Promise<boolean> {
+  const row = db.get<DocRow>('SELECT * FROM documents WHERE id = ?', [docId]);
+  if (!row) return false;
+  if (prevRoot && isInFolder(row.path, prevRoot, true)) return !existsSync(row.path);
+  return (await isGone(row.path)) && (await isDriveThere(row.path));
+}
+
+/**
+ * 폴더 컬렉션의 파일을 문서로 등록한다. 이미 있는 문서면 새로 만들지 않고, move일 때만 위치를 고친다.
+ * 라이브러리에서 지운 문서는 revive일 때만 되살린다. hidden: 지운 채로 둔 문서, moved: 위치를 고친 문서
+ */
+export function registerFromFolder(db: Db, docId: string, path: string, opts: { move: boolean; revive: boolean }): { moved: boolean; hidden: boolean } {
+  const row = db.get<DocRow>('SELECT * FROM documents WHERE id = ?', [docId]);
+  const now = new Date().toISOString();
+  if (!row) {
+    db.run('INSERT INTO documents (id, path, file_name, added_at, last_opened_at) VALUES (?, ?, ?, ?, ?)', [docId, path, basename(path), now, now]);
+    return { moved: false, hidden: false };
+  }
+  if (row.deleted_at && opts.revive) db.run('UPDATE documents SET deleted_at = NULL, added_at = ? WHERE id = ?', [now, docId]);
+  // 대소문자만 바꾼 이름도 따라간다
+  const moved = row.path !== path && (opts.move || resolve(row.path).toLowerCase() === resolve(path).toLowerCase());
+  if (moved) db.run('UPDATE documents SET path = ?, file_name = ? WHERE id = ?', [path, basename(path), docId]);
+  return { moved, hidden: !!row.deleted_at && !opts.revive };
+}
+
 export const documentsModule: MainModule = {
   id: 'documents',
   setup(ctx) {
@@ -135,6 +172,17 @@ export const documentsModule: MainModule = {
         }
       })();
     }, 1500);
+    // PDF가 제자리에 없는 문서. 빠진 드라이브를 문서마다 확인하면 오래 걸리므로 드라이브부터 본다 (화면을 막지 않게 하나씩)
+    ctx.handle(Channels.missingDocuments, async (): Promise<string[]> => {
+      const drives = new Map<string, boolean>();
+      const out: string[] = [];
+      for (const r of ctx.db.all<DocRow>(`SELECT * FROM documents WHERE ${ACTIVE_DOC}`)) {
+        const root = parse(r.path).root;
+        if (!drives.has(root)) drives.set(root, await isDriveThere(r.path));
+        if (!drives.get(root) || (await isGone(r.path))) out.push(r.id);
+      }
+      return out;
+    });
     ctx.handle(Channels.setReadingPosition, (_e, docId: string, page: number, pageCount: number) => {
       ctx.db.run(
         `UPDATE documents SET last_page = ?, page_count = ?, read_status = CASE WHEN read_status = '' THEN 'reading' ELSE read_status END WHERE id = ?`,

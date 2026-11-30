@@ -4,13 +4,11 @@ import { existsSync, statSync, watch, type FSWatcher } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { Channels, type DownloadArrived } from '../../shared/types';
+import { PARTIAL } from '../folder-scan';
 import { notify } from '../notify';
 import { onSettingChanged, readSettings } from '../settings-store';
 import { openDocument } from './documents';
 import type { MainModule } from './types';
-
-/** 내려받는 중인 임시 파일 */
-const PARTIAL = /\.(crdownload|part|partial|download|tmp)$/i;
 
 export const watchModule: MainModule = {
   id: 'watch',

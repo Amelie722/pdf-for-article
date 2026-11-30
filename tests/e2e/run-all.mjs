@@ -124,6 +124,10 @@ results.push(run('번역 여부 표시', 'translation-tag-test.js', [project, jo
 mkdirSync(join(work, 'switch'), { recursive: true });
 results.push(run('논문을 바꿔도 섞이지 않기', 'doc-switch-test.js', [project, join(work, 'switch')]));
 
+// 20) 폴더 컬렉션
+mkdirSync(join(work, 'folder'), { recursive: true });
+results.push(run('폴더 컬렉션', 'folder-test.js', [project, join(work, 'folder')]));
+
 console.log('\n=== 요약 ===');
 for (const r of results) console.log(`${r.ok ? '통과' : '실패'}  ${r.name}`);
 const failed = results.filter((r) => !r.ok).length;

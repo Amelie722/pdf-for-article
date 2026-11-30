@@ -4,7 +4,10 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { DocLanguage } from '../../shared/language';
+import { FOLDER_ADD_BLOCKED } from '../../shared/folders';
+import type { Db } from '../db';
 import { fillLanguages } from '../doc-language';
+import { getLink, heldByFolder, linksChanged, listLinks, toFolder, type LinkRow } from '../folder-links';
 import { listTranslations } from '../translation-state';
 import { getMarkdownState, listMarkdownStates } from './markdown';
 import { Channels, Collection, DeleteResult, LibraryItem } from '../../shared/types';
@@ -19,7 +22,19 @@ interface CollRow {
   sort: number;
 }
 
-const toCollection = (r: CollRow): Collection => ({ id: r.id, name: r.name, parentId: r.parent_id, sort: r.sort });
+const toCollection = (r: CollRow, link?: LinkRow): Collection => ({ id: r.id, name: r.name, parentId: r.parent_id, sort: r.sort, folder: link ? toFolder(link) : null });
+
+export function getCollection(db: Db, id: string): Collection | null {
+  const r = db.get<CollRow>('SELECT * FROM collections WHERE id = ?', [id]);
+  return r ? toCollection(r, getLink(db, id)) : null;
+}
+
+export function createCollection(db: Db, name: string, parentId: string | null): Collection {
+  const id = randomUUID();
+  const sort = db.get<{ n: number }>('SELECT COALESCE(MAX(sort), 0) + 1 AS n FROM collections')?.n ?? 1;
+  db.run('INSERT INTO collections (id, name, parent_id, sort, created_at) VALUES (?, ?, ?, ?, ?)', [id, name.trim() || '새 컬렉션', parentId, sort, new Date().toISOString()]);
+  return getCollection(db, id)!;
+}
 
 export const libraryModule: MainModule = {
   id: 'library',
@@ -68,22 +83,12 @@ export const libraryModule: MainModule = {
       });
     });
 
-    handle(Channels.listCollections, () =>
-      db.all<CollRow>('SELECT * FROM collections ORDER BY sort, name').map(toCollection),
-    );
-
-    handle(Channels.createCollection, (_e, name: string, parentId: string | null) => {
-      const id = randomUUID();
-      const sort = (db.get<{ n: number }>('SELECT COALESCE(MAX(sort), 0) + 1 AS n FROM collections')?.n ?? 1);
-      db.run('INSERT INTO collections (id, name, parent_id, sort, created_at) VALUES (?, ?, ?, ?, ?)', [
-        id,
-        name.trim() || '새 컬렉션',
-        parentId,
-        sort,
-        new Date().toISOString(),
-      ]);
-      return toCollection(db.get<CollRow>('SELECT * FROM collections WHERE id = ?', [id])!);
+    handle(Channels.listCollections, () => {
+      const links = new Map(listLinks(db).map((l) => [l.collection_id, l]));
+      return db.all<CollRow>('SELECT * FROM collections ORDER BY sort, name').map((r) => toCollection(r, links.get(r.id)));
     });
+
+    handle(Channels.createCollection, (_e, name: string, parentId: string | null) => createCollection(db, name, parentId));
 
     handle(Channels.renameCollection, (_e, id: string, name: string) => {
       if (name.trim()) db.run('UPDATE collections SET name = ? WHERE id = ?', [name.trim(), id]);
@@ -92,9 +97,12 @@ export const libraryModule: MainModule = {
     // 하위 컬렉션·소속 정보는 ON DELETE CASCADE로 함께 지워진다. 문서는 그대로.
     handle(Channels.deleteCollection, (_e, id: string) => {
       db.run('DELETE FROM collections WHERE id = ?', [id]);
+      linksChanged();
     });
 
     handle(Channels.addToCollection, (_e, collectionId: string, docIds: string[]) => {
+      // 폴더 컬렉션의 내용은 폴더가 정한다 (화면에서도 막지만 여기서 한 번 더)
+      if (getLink(db, collectionId)) throw new Error(FOLDER_ADD_BLOCKED);
       const now = new Date().toISOString();
       for (const docId of docIds) {
         db.run('INSERT OR IGNORE INTO collection_items (collection_id, doc_id, added_at) VALUES (?, ?, ?)', [collectionId, docId, now]);
@@ -147,9 +155,11 @@ export const libraryModule: MainModule = {
     });
 
     handle(Channels.removeFromCollection, (_e, collectionId: string, docIds: string[]) => {
+      const held = heldByFolder(db, collectionId);
       for (const docId of docIds) {
-        db.run('DELETE FROM collection_items WHERE collection_id = ? AND doc_id = ?', [collectionId, docId]);
+        if (!held.has(docId)) db.run('DELETE FROM collection_items WHERE collection_id = ? AND doc_id = ?', [collectionId, docId]);
       }
+      return { kept: docIds.filter((id) => held.has(id)).length };
     });
   },
 };

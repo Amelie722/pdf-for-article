@@ -5,12 +5,13 @@ import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { Api, AskEvent, Channels, DownloadArrived } from '../shared/types';
 import type { TranslationInfo } from '../shared/translation';
 import type { CompareEvent } from '../shared/compare';
+import type { CollectionFolderEvent } from '../shared/folders';
 
 /** main이 보내는 알림 채널 (invoke가 아님) */
-const EVENT_CHANNELS = new Set<string>([Channels.openPathEvent, Channels.askEvent, Channels.translationEvent, Channels.downloadArrivedEvent, Channels.compareEvent]);
+const EVENT_CHANNELS = new Set<string>([Channels.openPathEvent, Channels.askEvent, Channels.translationEvent, Channels.downloadArrivedEvent, Channels.compareEvent, Channels.collectionFolderEvent]);
 
 /** invoke가 아닌 함수들 */
-type SpecialMethods = 'getPathForFile' | 'onOpenPath' | 'onAskEvent' | 'onTranslationEvent' | 'onDownloadArrived' | 'onCompareEvent';
+type SpecialMethods = 'getPathForFile' | 'onOpenPath' | 'onAskEvent' | 'onTranslationEvent' | 'onDownloadArrived' | 'onCompareEvent' | 'onCollectionFolderEvent';
 
 // 컴파일할 때 확인: Api의 모든 호출 함수에 같은 이름의 채널이 있어야 한다 (빠지면 여기서 오류)
 const _everyMethodHasChannel: Record<Exclude<keyof Api, SpecialMethods>, string> = Channels;
@@ -36,6 +37,9 @@ const api = {
   },
   onTranslationEvent: (cb: (info: TranslationInfo) => void) => {
     ipcRenderer.on(Channels.translationEvent, (_e, info: TranslationInfo) => cb(info));
+  },
+  onCollectionFolderEvent: (cb: (e: CollectionFolderEvent) => void) => {
+    ipcRenderer.on(Channels.collectionFolderEvent, (_e, ev: CollectionFolderEvent) => cb(ev));
   },
   onCompareEvent: (cb: (e: CompareEvent) => void) => {
     ipcRenderer.on(Channels.compareEvent, (_e, ev: CompareEvent) => cb(ev));

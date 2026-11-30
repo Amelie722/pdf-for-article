@@ -26,7 +26,7 @@ fs.copyFileSync(path.join(fixtures, '다운로드_123.pdf'), ko);
 
   const app = await electron.launch({
     executablePath: path.join(project, 'node_modules/electron/dist/electron.exe'),
-    args: [project],
+    args: [process.env.PAPER_READER_APP_DIR || project],
     env: { ...process.env, PAPER_READER_DATA_DIR: path.join(work, 'data'), PAPER_READER_HIDDEN_WINDOW: '1', PAPER_READER_FAKE_TRASH: trash, PAPER_READER_FAKE_CLAUDE: '1' },
   });
   const win = await app.firstWindow();
@@ -89,14 +89,30 @@ fs.copyFileSync(path.join(fixtures, '다운로드_123.pdf'), ko);
   check('라이브러리 머리에 글자 없음 수', /글자 없음 1/.test((await win.textContent('#lib-md-status')) ?? '') && (await win.isVisible('#lib-md-status')));
   check('다 만든 뒤 만들 대상 없음', (await win.evaluate(() => window.api.markdownPending())).length === 0);
 
-  // 논문이 아닌 문서도: 새로 열면(라이브러리에 들어오면) 곧 MD가 만들어진다 (kind: document)
+  // 새로 들어온 문서는 [적용]하기 전에는 PDF 옆에 MD를 만들지 않는다. 꼭 필요할 때(여러 논문 질문)는 앱 데이터 폴더에,
+  // 논문이 아닌 문서도 서지 창에서 [적용]하면 PDF 옆에 (kind: document)
   const plain = path.join(docs, 'receipt.pdf');
   fs.copyFileSync(path.join(fixtures, 'receipt.pdf'), plain);
   await app.evaluate(({ BrowserWindow }, p) => BrowserWindow.getAllWindows()[0].webContents.send('documents:open-path-event', p), plain);
   const plainMd = path.join(docs, 'receipt.md');
+  await win.waitForTimeout(7000);
+  const plainId = await win.evaluate(async () => (await window.api.listLibrary()).find((i) => i.doc.fileName === 'receipt.pdf').doc.id);
+  const item = () => win.evaluate(async (id) => (await window.api.listLibrary()).find((i) => i.doc.id === id), plainId);
+  check('열기만 한 문서는 MD를 만들지 않고 만들 대상도 아님 (오류로도 보이지 않음)',
+    !fs.existsSync(plainMd) && !(await win.evaluate(() => window.api.markdownPending())).includes(plainId) && (await item()).markdown === null && (await win.evaluate(() => window.api.markdownSummary())).waiting === 1);
+  check('MD가 없어도 언어는 판별해 둠', !!(await item()).language, (await item()).language);
+  check('꼭 필요할 때는 그 문서만 만들 대상', (await win.evaluate((id) => window.api.markdownPending([id]), plainId)).join() === plainId);
+  const early = await win.evaluate((id) => window.api.saveMarkdown(id, { status: 'ok', md: '---\nconverter: paper-reader-md\n---\n<!-- p.1 -->\n', pages: 1 }), plainId);
+  check('적용 전에 필요해서 만든 MD는 앱 데이터 폴더에 (PDF 옆에는 없음)', early.path.startsWith(path.join(work, 'data')) && fs.existsSync(early.path) && !fs.existsSync(plainMd), early.path);
+  await win.evaluate(() => window.dispatchEvent(new CustomEvent('app:command', { detail: 'paper-info' })));
+  await win.waitForSelector('#paper-dialog[open]');
+  if (await win.isChecked('#paper-dialog [name=isPaper]')) await win.uncheck('#paper-dialog [name=isPaper]');
+  await win.click('#paper-dialog button[value=apply]');
   for (let k = 0; k < 40 && !fs.existsSync(plainMd); k++) await win.waitForTimeout(250);
+  await win.waitForTimeout(500);
   const plainText = fs.existsSync(plainMd) ? fs.readFileSync(plainMd, 'utf8') : '';
-  check('일반 문서도 새로 들어오면 곧 MD (kind: document)', /kind: document/.test(plainText) && /<!-- p\.1 -->/.test(plainText), plainText.slice(0, 160).replace(/\n/g, ' | '));
+  check('[적용]하면 PDF 옆으로 옮겨 새로 만들고 앱 데이터 폴더의 것은 치움', !!plainText && !fs.existsSync(early.path));
+  check('일반 문서도 [적용]하면 MD (kind: document)', /kind: document/.test(plainText) && /<!-- p\.1 -->/.test(plainText), plainText.slice(0, 160).replace(/\n/g, ' | '));
   check('논문 MD에는 kind: paper', /kind: paper/.test(enText));
   await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send('menu:command', 'home'));
   await win.waitForTimeout(400);

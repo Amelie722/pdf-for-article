@@ -7,6 +7,7 @@ import { compareModule } from './compare';
 import { findModule } from './find';
 import { historyModule } from './history';
 import { libraryModule } from './library';
+import { foldersModule } from './folders';
 import { markdownModule } from './markdown';
 import { paperModule } from './paper';
 import { printModule } from './print';
@@ -14,4 +15,4 @@ import { settingsModule } from './settings';
 import { translateModule } from './translate';
 import type { RendererModule } from './types';
 
-export const modules: RendererModule[] = [libraryModule, annotationsModule, collectionModule, paperModule, settingsModule, askModule, citeModule, translateModule, markdownModule, compareModule, historyModule, findModule, printModule];
+export const modules: RendererModule[] = [libraryModule, annotationsModule, collectionModule, paperModule, settingsModule, askModule, citeModule, translateModule, markdownModule, compareModule, historyModule, findModule, printModule, foldersModule];

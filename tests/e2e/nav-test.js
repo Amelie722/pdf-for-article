@@ -18,7 +18,7 @@ fs.copyFileSync(path.join(fixtures, '다운로드_123.pdf'), ko);
 (async () => {
   const app = await electron.launch({
     executablePath: path.join(project, 'node_modules/electron/dist/electron.exe'),
-    args: [project],
+    args: [process.env.PAPER_READER_APP_DIR || project],
     env: { ...process.env, PAPER_READER_DATA_DIR: path.join(work, 'data'), PAPER_READER_HIDDEN_WINDOW: '1', PAPER_READER_FAKE_CLAUDE: '1' },
   });
   const win = await app.firstWindow();
@@ -69,7 +69,7 @@ fs.copyFileSync(path.join(fixtures, '다운로드_123.pdf'), ko);
   check('처음에는 뒤로·앞으로 흐림', (await win.isDisabled('[data-nav=back]')) && (await win.isDisabled('[data-nav=forward]')));
 
   // ---- 라이브러리 → 문서, 쪽 번호 이동 → 뒤로·앞으로 ----
-  await win.locator(`#lib-table tr[data-id="${ids[0]}"]`).dblclick();
+  await win.locator(`#lib-table tr[data-id="${ids[0]}"] .title`).dblclick();
   await until(() => document.body.dataset.view === 'reader');
   await closePaperDialog();
   await win.click('#page-input');
@@ -91,8 +91,8 @@ fs.copyFileSync(path.join(fixtures, '다운로드_123.pdf'), ko);
   check('맨 처음이면 뒤로 버튼 흐림', await win.isDisabled('[data-nav=back]'));
 
   // ---- 여러 논문 질문 표 → 근거 쪽 → 뒤로(그 표의 그 칸) ----
-  await win.click(`#lib-table tr[data-id="${ids[0]}"]`);
-  await win.click(`#lib-table tr[data-id="${ids[1]}"]`, { modifiers: ['Control'] });
+  await win.click(`#lib-table tr[data-id="${ids[0]}"] .title`);
+  await win.click(`#lib-table tr[data-id="${ids[1]}"] .title`, { modifiers: ['Control'] });
   await win.click('#lib-compare');
   await win.waitForSelector('#compare:not([hidden])');
   await win.fill('#compare [name=q]', '연구 대상은?');

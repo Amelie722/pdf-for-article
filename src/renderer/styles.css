@@ -872,3 +872,28 @@ html[data-theme="dark"] .print-status.err { color: #ff8a80; }
 html[data-theme="dark"] .tr-tag.t-failed { background: #3a1f1d; color: #ff8a80; border-color: #6b2b27; }
 html[data-theme="dark"] :is(.tr-tag.t-glossary, .tr-tag.t-running, .tr-tag.t-stopped, .tr-tag.t-missing) { background: #3a301a; color: #f3c766; border-color: #5c4a1a; }
 html[data-theme="dark"] .tr-tag.t-done { background: #1d3324; color: #8fd19c; }
+
+/* 라이브러리 위쪽: 두 줄로 고정 (첫 줄은 줄이 바뀌지 않고, 좁으면 제목이 줄어든다) */
+.lib-bar { display: block; }
+.lib-bar-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; row-gap: 8px; }
+.lib-bar-row + .lib-bar-row { margin-top: 8px; }
+.lib-bar-row.main { flex-wrap: nowrap; min-height: 34px; }
+.lib-bar-row.main > * { flex: none; white-space: nowrap; }
+.lib-bar-row.main h2 { flex: 0 1 auto; min-width: 40px; overflow: hidden; text-overflow: ellipsis; }
+.lib-bar-row.main .spacer { flex: 1 1 0; }
+.lib-bar-row:not(.main) #lib-search { margin-left: auto; }
+
+/* 폴더 컬렉션 */
+.lib-tree-head button { white-space: nowrap; padding-inline: 5px; }
+.pc-tag { flex: none; font-size: 10.5px; font-weight: normal; padding: 0 6px; border-radius: 8px; background: var(--accent-soft); color: var(--accent-strong); }
+.pc-tag.warn { background: #fff4dc; color: #8a5a00; }
+.lib-folder { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 18px; font-size: 12.5px; background: var(--panel-2); border-bottom: 1px solid var(--line); }
+.lib-folder[hidden] { display: none; }
+.lib-folder .lf-path { max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-folder .lf-sub { color: var(--muted); }
+.lib-folder button:not(.link-btn) { font-size: 12px; padding: 3px 9px; }
+.lib-folder.warn { background: #fff8e8; }
+.lib-folder.warn .lf-state { color: #8a5a00; font-weight: 600; }
+html[data-theme="dark"] .pc-tag.warn { background: #3a3120; color: #f0c674; }
+html[data-theme="dark"] .lib-folder.warn { background: #2e281c; }
+html[data-theme="dark"] .lib-folder.warn .lf-state { color: #f0c674; }

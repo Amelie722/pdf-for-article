@@ -9,7 +9,7 @@ const check = (n, ok, d = '') => (results.push(ok), console.log(ok ? 'PASS' : 'F
   const watchDir = path.join(path.dirname(dataDir), 'downloads');
   fs.mkdirSync(watchDir, { recursive: true });
   fs.writeFileSync(path.join(watchDir, 'old-file.pdf'), fs.readFileSync(pdfPath)); // 지켜보기 전부터 있던 파일은 넣지 않아야 함
-  const app = await electron.launch({ executablePath: path.join(project, 'node_modules/electron/dist/electron.exe'), args: [project], env: { ...process.env, PAPER_READER_DATA_DIR: dataDir } });
+  const app = await electron.launch({ executablePath: path.join(project, 'node_modules/electron/dist/electron.exe'), args: [process.env.PAPER_READER_APP_DIR || project], env: { ...process.env, PAPER_READER_DATA_DIR: dataDir } });
   const win = await app.firstWindow();
   win.on('pageerror', (e) => console.log('[pageerror]', e.message));
   await win.waitForSelector('#lib-table', { state: 'attached' });
@@ -57,6 +57,15 @@ const check = (n, ok, d = '') => (results.push(ok), console.log(ok ? 'PASS' : 'F
   check('읽기 상태 "읽는 중" + 읽은 쪽 3/6', /읽는 중/.test(row) && /3\/6쪽/.test(row), row.replace(/\s+/g, ' ').slice(0, 100));
 
   // ---- 다시 열면 읽던 쪽으로, 서지 창은 안 뜸 ----
+  // 고를 때 버튼이 나타나도 목록이 밀리면 안 된다 (밀리면 더블클릭의 두 번째 클릭이 빗나가 논문이 안 열린다)
+  const rowTop = () => win.evaluate(() => document.querySelector('#lib-table tbody tr[data-id]').getBoundingClientRect().top);
+  const topBefore = await rowTop();
+  await win.click('#lib-table tbody tr[data-id] td.title');
+  const topAfter = await rowTop();
+  check('논문을 골라도 목록이 움직이지 않음', topBefore === topAfter && (await win.isVisible('#lib-delete')), `${topBefore} → ${topAfter}`);
+  await win.screenshot({ path: path.join(path.dirname(dataDir), 'selected.png') });
+  await win.click('#lib-tree [data-node=all]'); // 선택을 풀고
+  await win.waitForTimeout(600);
   await win.dblclick('#lib-table tbody tr[data-id] td.title');
   await until(() => document.body.dataset.view === 'reader' && document.querySelectorAll('#viewer .page').length > 0);
   await win.waitForTimeout(2500);

@@ -1,7 +1,7 @@
 // 논문 → Markdown 모듈 (main 쪽): MD 파일 쓰기·옮기기·상태 기록.
 // 변환 자체(pdf.js로 글자·위치 읽기 → MD)는 화면(renderer)의 markdown 모듈이 한다. 이미 쓰는 pdf.js를 그대로 쓰고 Claude는 부르지 않는다.
-// 파일 위치: PDF 옆에 같은 이름(.md). 번역본은 "이름(KO).pdf"라 헷갈리지 않는다.
-// 그 자리에 쓸 수 없으면(권한 등) 앱 데이터 폴더의 markdown\문서ID.md에 둔다.
+// 파일 위치: 서지 창에서 적용한 문서는 PDF 옆에 같은 이름(.md). 번역본은 "이름(KO).pdf"라 헷갈리지 않는다.
+// 아직 적용하지 않은 문서(여러 논문 질문에 꼭 필요해서 만든 것)나 그 자리에 쓸 수 없으면(권한 등) 앱 데이터 폴더의 markdown\문서ID.md에 둔다.
 import { app } from 'electron';
 import { existsSync, readFileSync } from 'node:fs';
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
@@ -61,10 +61,10 @@ function setRow(db: Db, docId: string, s: { path: string; status: string; error?
   );
 }
 
-/** MD를 만들 대상: 라이브러리에 있는 모든 문서 (논문·일반 문서 모두, 라이브러리에서 삭제한 것만 뺀다) */
-function targets(db: Db): Array<{ id: string; title: string; file_name: string }> {
+/** 라이브러리에 있는 모든 문서 (삭제한 것만 뺀다). applied: 서지 창에서 [적용]했는지 (논문·일반 문서 모두). 뒤에서 저절로 만드는 것은 적용한 문서만 */
+function targets(db: Db): Array<{ id: string; title: string; file_name: string; applied: number; lang: string }> {
   return db.all(
-    `SELECT d.id, COALESCE(NULLIF(p.title, ''), d.file_name) AS title, d.file_name FROM documents d LEFT JOIN papers p ON p.doc_id = d.id
+    `SELECT d.id, COALESCE(NULLIF(p.title, ''), d.file_name) AS title, d.file_name, d.lang, COALESCE(p.confirmed, 0) AS applied FROM documents d LEFT JOIN papers p ON p.doc_id = d.id
       WHERE d.${ACTIVE_DOC} ORDER BY d.added_at DESC`,
   );
 }
@@ -99,10 +99,11 @@ export async function followPdf(db: Db, docId: string): Promise<MarkdownState | 
 export const markdownModule: MainModule = {
   id: 'markdown',
   setup({ db, handle }) {
-    // 아직 만들지 않았거나, 예전 변환기로 만들었거나, 파일이 없어진 논문
-    handle(Channels.markdownPending, (): string[] => {
+    // 아직 만들지 않았거나, 예전 변환기로 만들었거나, 파일이 없어진 문서: 적용한 것만, docIds를 주면(꼭 필요할 때) 그 문서들
+    handle(Channels.markdownPending, (_e, docIds?: string[]): string[] => {
       const states = listMarkdownStates(db);
       return targets(db)
+        .filter((t) => (docIds ? docIds.includes(t.id) : t.applied))
         .filter((t) => {
           const s = states.get(t.id);
           if (!s || s.version < MD_VERSION) return true;
@@ -111,6 +112,17 @@ export const markdownModule: MainModule = {
           return s.status === 'ok' && !existsSync(s.path);
         })
         .map((t) => t.id);
+    });
+
+    // 언어는 MD로 판별하지만(doc-language.ts), MD를 만들지 않는 문서는 화면이 파일 없이 판별해 저장한다
+    handle(Channels.languagePending, (): string[] => {
+      const states = listMarkdownStates(db);
+      return targets(db)
+        .filter((t) => !t.lang && !t.applied && states.get(t.id)?.status !== 'ok')
+        .map((t) => t.id);
+    });
+    handle(Channels.saveLanguage, (_e, docId: string, lang: string) => {
+      if (['ko', 'foreign', 'unknown'].includes(lang)) db.run("UPDATE documents SET lang = ? WHERE id = ? AND lang = ''", [lang, docId]);
     });
 
     handle(Channels.markdownSource, async (_e, docId: string): Promise<MarkdownSource> => {
@@ -145,7 +157,9 @@ export const markdownModule: MainModule = {
       }
       const doc = getDocument(db, docId);
       const old = getMarkdownState(db, docId);
-      let want = besidePdf(doc.path);
+      // 적용하지 않은 문서는 PDF 옆에 새로 만들지 않는다 (전에 만들어 둔 것이 있으면 그 자리에서 새로 고침)
+      const applied = !!getPaper(db, docId)?.confirmed;
+      let want = applied ? besidePdf(doc.path) : old?.path && existsSync(old.path) ? old.path : fallbackPath(docId);
       // 같은 이름의 .md가 이미 있는데 이 앱이 만든 것이 아니면 덮어쓰지 않는다
       if (existsSync(want) && want !== old?.path && !isOurs(want)) want = join(dirname(want), `${basename(want, '.md')} (논문 리더).md`);
       let path = want;
@@ -172,12 +186,14 @@ export const markdownModule: MainModule = {
     handle(Channels.markdownSummary, (): MarkdownSummary => {
       const states = listMarkdownStates(db);
       const list = targets(db);
-      const sum: MarkdownSummary = { total: list.length, done: 0, notext: [], errors: [] };
+      const sum: MarkdownSummary = { total: list.filter((t) => t.applied).length, waiting: list.filter((t) => !t.applied && !states.has(t.id)).length, done: 0, notext: [], errors: [] };
       for (const t of list) {
         const s = states.get(t.id);
         if (!s || s.version < MD_VERSION) continue;
-        if (s.status === 'ok' && existsSync(s.path)) sum.done++;
-        else if (s.status === 'notext') (sum.done++, sum.notext.push({ docId: t.id, title: t.title }));
+        // 만든 수는 적용한 문서만 센다. 글자 없음·실패는 실제로 해 본 것이므로 모두 보여 준다
+        const n = t.applied ? 1 : 0;
+        if (s.status === 'ok' && existsSync(s.path)) sum.done += n;
+        else if (s.status === 'notext') ((sum.done += n), sum.notext.push({ docId: t.id, title: t.title }));
         else if (s.status === 'error') sum.errors.push({ docId: t.id, title: t.title, error: s.error });
       }
       return sum;

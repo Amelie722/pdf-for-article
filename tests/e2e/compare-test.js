@@ -16,7 +16,7 @@ for (const f of Object.values(files)) fs.copyFileSync(path.join(fixtures, f), pa
 (async () => {
   const app = await electron.launch({
     executablePath: path.join(project, 'node_modules/electron/dist/electron.exe'),
-    args: [project],
+    args: [process.env.PAPER_READER_APP_DIR || project],
     env: { ...process.env, PAPER_READER_DATA_DIR: path.join(work, 'data'), PAPER_READER_HIDDEN_WINDOW: '1', PAPER_READER_FAKE_CLAUDE: '1' },
   });
   const win = await app.firstWindow();
@@ -64,8 +64,9 @@ for (const f of Object.values(files)) fs.copyFileSync(path.join(fixtures, f), pa
   await win.click('[data-view-mode=list]');
 
   // ---- 고르기 → [선택한 논문에 질문] ----
-  await win.click(`#lib-table tr[data-id="${ids.en}"]`);
-  await win.click(`#lib-table tr[data-id="${ids.ko}"]`, { modifiers: ['Control'] });
+  // 줄 한가운데에는 번역 표시 버튼이 있어 누르면 논문이 열린다 → 제목을 누른다
+  await win.click(`#lib-table tr[data-id="${ids.en}"] .title`);
+  await win.click(`#lib-table tr[data-id="${ids.ko}"] .title`, { modifiers: ['Control'] });
   check('버튼 이름: 선택한 논문에 질문 (2)', /선택한 논문에 질문 \(2\)/.test(await win.textContent('#lib-compare')));
   await win.click('#lib-compare');
   await win.waitForSelector('#compare:not([hidden])');
@@ -166,6 +167,29 @@ for (const f of Object.values(files)) fs.copyFileSync(path.join(fixtures, f), pa
     return d.cells.length > 0 && d.cells.every((c) => c.status === 'done');
   });
   check('[남은 칸 묻기]로 나머지를 마저 채움', finished);
+  await win.click('#compare [data-act=close]');
+
+  // ---- 서지를 [적용]하지 않은 문서: 물을 때 처음 글로 바꾸고, PDF 옆에는 MD를 만들지 않는다 ----
+  for (const f of ['ijaseit.pdf', 'kace.pdf']) fs.copyFileSync(path.join(fixtures, f), path.join(docs, f));
+  const [asked, idle] = await win.evaluate(async (list) => Promise.all(list.map(async (p) => (await window.api.openPath(p)).doc.id)), ['ijaseit.pdf', 'kace.pdf'].map((f) => path.join(docs, f)));
+  await send('menu:command', 'home');
+  await win.click('#lib-tree [data-node=all]');
+  await win.waitForSelector(`#lib-table tr[data-id="${asked}"]`);
+  await win.waitForTimeout(4500);
+  const mdOf = (id) => win.evaluate(async (x) => (await window.api.listLibrary()).find((i) => i.doc.id === x).markdown, id);
+  check('적용하지 않은 문서는 저절로 MD를 만들지 않음', (await mdOf(asked)) === null && !fs.existsSync(path.join(docs, 'ijaseit.md')));
+  await win.click(`#lib-table tr[data-id="${asked}"] .title`);
+  await win.click('#lib-compare');
+  await win.waitForSelector('#compare:not([hidden])');
+  check('아직 안 만든 것을 오류로 보이지 않음', (await win.locator('#compare .cmp-doc').count()) === 1 && (await win.locator('#compare .cmp-doc.warn').count()) === 0 && !/MD 없음/.test(await win.textContent('#compare .cmp-docs')));
+  await win.fill('#compare [name=q]', '주요 결과는?');
+  await win.press('#compare [name=q]', 'Enter');
+  await win.waitForSelector('#app-dialog[open]');
+  await win.click('#app-dialog button[value=ok]');
+  const answered = await until(() => document.querySelectorAll('#compare .cmp-ans').length === 1);
+  const made = await mdOf(asked);
+  check('물으면 글로 바꾼 뒤 답을 채움', answered && made?.status === 'ok');
+  check('그 MD는 앱 데이터 폴더에만 있고, 고르지 않은 문서는 만들지 않음', !!made?.path.startsWith(path.join(work, 'data')) && !fs.existsSync(path.join(docs, 'ijaseit.md')) && (await mdOf(idle)) === null, made?.path);
 
   await app.close();
   console.log(`결과: ${results.filter(Boolean).length}/${results.length} 통과`);

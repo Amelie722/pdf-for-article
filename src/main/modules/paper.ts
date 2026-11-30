@@ -355,6 +355,9 @@ export const paperModule: MainModule = {
           if (ko.length) meta = { ...meta, authors: ko };
         }
       }
+      // 인터넷에서 찾는 사이에 서지가 저장됐으면(뒤에서 판정하는 동안 직접 열어 [적용]한 경우) 덮어쓰지 않는다
+      const meanwhile = getPaper(db, docId);
+      if (!existing && meanwhile) return meanwhile;
       const saved = savePaper(db, meta);
       if (saved.isPaper && saved.issn.length) void checkDoaj(docId, saved.issn);
       return saved;

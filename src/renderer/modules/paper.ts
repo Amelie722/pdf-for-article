@@ -1,23 +1,12 @@
 // 논문 모드: 문서를 열면 논문인지 판정하고, 서지 확인·파일 이름 변경·논문 폴더 이동 창을 띄운다.
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { extractAbstract, formatAuthor, normalizePdfName, parseAuthor, shortAuthors, suggestFileName } from '../../shared/paper';
-import { INDEX_LABELS, type Author, type Collection, type CollectionSuggestion, type DocumentRecord, type IndexLabel, type PaperMeta, type PaperProbe, type PromptState } from '../../shared/types';
+import { INDEX_LABELS, type Author, type Collection, type CollectionSuggestion, type DocumentRecord, type IndexLabel, type PaperMeta, type PromptState } from '../../shared/types';
 import { appAlert, appChoose, escapeHtml, showSheet, toast } from '../ui';
-import { largestText, rangeText } from '../pdftext';
+import { FOLDER_ADD_BLOCKED, FOLDER_REMOVE_BLOCKED, isInFolder } from '../../shared/folders';
+import { probe } from '../paper-probe';
+import { rangeText } from '../pdftext';
 import type { RendererContext, RendererModule } from './types';
-
-async function probe(pdf: PDFDocumentProxy): Promise<PaperProbe> {
-  const meta = await pdf.getMetadata().catch(() => null);
-  const info = (meta?.info ?? {}) as Record<string, unknown>;
-  const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
-  return {
-    numPages: pdf.numPages,
-    info: { title: str(info.Title), author: str(info.Author), subject: str(info.Subject), keywords: str(info.Keywords) },
-    headText: (await rangeText(pdf, 1, 3)).slice(0, 20000),
-    tailText: (await rangeText(pdf, pdf.numPages - 1, pdf.numPages)).slice(0, 20000),
-    largestText: await largestText(pdf, 1),
-  };
-}
 
 const dirOf = (p: string) => p.replace(/[\\/][^\\/]*$/, '');
 const sameDir = (a: string, b: string) => a.replace(/[\\/]+$/, '').toLowerCase() === b.replace(/[\\/]+$/, '').toLowerCase();
@@ -145,13 +134,14 @@ export const paperModule: RendererModule = {
       const doc = dlgDoc;
       const sg = doc ? sugCache.get(doc.id) : undefined;
       const rec = new Map((sg?.picks ?? []).map((p) => [p.collectionId, p.reason]));
-      const ordered = treeOrdered().sort((a, b) => Number(rec.has(b.id)) - Number(rec.has(a.id)));
+      // 폴더 컬렉션에는 손으로 넣을 수 없으므로, 이미 들어 있을 때만 보여 준다
+      const ordered = treeOrdered().filter((c) => !c.folder || memberOf.has(c.id)).sort((a, b) => Number(rec.has(b.id)) - Number(rec.has(a.id)));
       chipsEl.innerHTML = ordered.length
         ? ordered
             .map((c) => {
               const on = memberOf.has(c.id);
               const r = rec.get(c.id);
-              return `<button type="button" class="sug-chip${on ? ' on' : ''}${r !== undefined ? ' rec' : ''}" data-cid="${escapeHtml(c.id)}" aria-pressed="${on}" title="${escapeHtml(pathName(c.id))}${r ? ` — 추천: ${r}` : ''}">${on ? '✓' : '+'} ${escapeHtml(pathName(c.id))}${r !== undefined ? '<small class="rec-tag">추천</small>' : ''}</button>`;
+              return `<button type="button" class="sug-chip${on ? ' on' : ''}${r !== undefined ? ' rec' : ''}" data-cid="${escapeHtml(c.id)}" aria-pressed="${on}" title="${escapeHtml(pathName(c.id))}${r ? ` — 추천: ${r}` : ''}">${c.folder ? '📂' : on ? '✓' : '+'} ${escapeHtml(pathName(c.id))}${r !== undefined ? '<small class="rec-tag">추천</small>' : ''}</button>`;
             })
             .join('')
         : '<small class="muted">컬렉션이 아직 없습니다. 아래에서 새로 만드세요.</small>';
@@ -189,6 +179,7 @@ export const paperModule: RendererModule = {
       if (same && doc) {
         // 이미 같은 이름이 있으면 새로 만들지 않고 그곳에 넣는다
         if (!memberOf.has(same.id)) {
+          if (same.folder) return void toast({ title: `"${same.name}"에는 넣을 수 없어요`, text: FOLDER_ADD_BLOCKED, kind: 'warn', timeout: 9000 });
           await api.addToCollection(same.id, [doc.id]);
           if (dlgDoc?.id === doc.id) {
             memberOf.add(same.id);
@@ -214,8 +205,10 @@ export const paperModule: RendererModule = {
       const doc = dlgDoc;
       if (!doc) return;
       const was = memberOf.has(cid);
-      if (was) await api.removeFromCollection(cid, [doc.id]);
-      else await api.addToCollection(cid, [doc.id]);
+      if (was) {
+        const { kept } = await api.removeFromCollection(cid, [doc.id]);
+        if (kept) return void toast({ title: '이 컬렉션에서는 뺄 수 없어요', text: FOLDER_REMOVE_BLOCKED, kind: 'warn', timeout: 9000 });
+      } else await api.addToCollection(cid, [doc.id]);
       if (dlgDoc?.id === doc.id) {
         if (was) memberOf.delete(cid);
         else memberOf.add(cid);
@@ -353,11 +346,18 @@ export const paperModule: RendererModule = {
       const alreadyNamed = suggested.toLowerCase() === doc.fileName.toLowerCase();
       f('doRename').checked = !alreadyNamed;
       const inFolder = !!settings.paperFolder && sameDir(dirOf(doc.path), settings.paperFolder);
-      f('doMove').checked = !inFolder;
+      // 폴더 컬렉션의 파일을 옮기면 그 컬렉션에서 빠지므로 꺼 둔다 (논문 폴더가 연결한 폴더 안이면 옮겨도 남는다)
+      const target = `${settings.paperFolder}\\${doc.fileName}`;
+      const leaving = colls.filter(
+        ({ folder: l }) => l && isInFolder(doc.path, l.path, l.includeSub) && !(settings.paperFolder && isInFolder(target, l.path, l.includeSub)),
+      );
+      f('doMove').checked = !inFolder && !leaving.length;
       f('doMove').disabled = inFolder;
       dlg.querySelector('.pd-folder')!.textContent = inFolder
         ? `이미 논문 폴더에 있습니다: ${settings.paperFolder}`
-        : settings.paperFolder
+        : leaving.length
+          ? `이 파일은 폴더와 연결된 컬렉션(${leaving.map((c) => c.name).join(', ')})에 있어요. 논문 폴더로 옮기면 그 컬렉션에서 빠지므로 꺼 두었어요. 이름은 바꿔도 괜찮아요.`
+          : settings.paperFolder
           ? `옮길 곳: ${settings.paperFolder}`
           : '처음 한 번은 논문을 모아 둘 폴더를 고르는 창이 뜹니다.';
       shown = true;
@@ -479,8 +479,17 @@ export const paperModule: RendererModule = {
       if (v.isPaper && !(await confirmNotDuplicate(doc, v))) return;
       const saved = await api.updatePaper(doc.id, { ...v, confirmed: true, promptState: 'done', ...(idxChanged ? { indexing: idx, indexMode: 'manual' as const } : {}) });
       bus.emit('paper:changed', { docId: doc.id, paper: saved });
+      try {
+        await organize(doc, v.isPaper, name, move);
+      } finally {
+        // 파일 정리가 끝났으면(그만뒀거나 실패해도 서지는 저장됨) 지금 위치에 MD를 만든다
+        bus.emit('paper:applied', { docId: doc.id });
+      }
+    };
+    /** 적용의 뒷부분: 파일 이름 바꾸기·논문 폴더로 옮기기 */
+    const organize = async (doc: DocumentRecord, isPaper: boolean, name: string, move: boolean) => {
       let updated = doc;
-      if (!v.isPaper) {
+      if (!isPaper) {
         // 일반 문서로 지정했으면 파일(이름·위치)은 건드리지 않는다. 목록의 논문/문서 표시는 바로 바꾼다
         bus.emit('library:changed', undefined);
         return;

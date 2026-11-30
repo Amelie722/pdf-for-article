@@ -25,6 +25,8 @@ export const compareModule: RendererModule = {
 
     let detail: CompareDetail | null = null;
     let running = false;
+    /** 질문 전에 글 파일(MD)을 만드는 중 */
+    let preparing = false;
     let progress = { done: 0, total: 0 };
 
     const cellOf = (questionId: string, docId: string) => detail?.cells.find((c) => c.questionId === questionId && c.docId === docId);
@@ -48,12 +50,12 @@ export const compareModule: RendererModule = {
       titleEl.textContent = session.title;
       statusEl.textContent = running ? `묻는 중 ${progress.done}/${progress.total}` : `논문 ${docs.length}편 · 질문 ${questions.length}개`;
       btn('cancel').hidden = !running;
-      btn('ask').disabled = running;
-      btn('rest').disabled = running;
-      const missing = (d: (typeof docs)[number]) => (d.md === 'ok' ? '' : d.md === 'notext' ? ' (글자 없음)' : ' (MD 없음)');
+      btn('ask').disabled = running || preparing;
+      btn('rest').disabled = running || preparing;
+      const missing = (d: (typeof docs)[number]) => (d.md === 'notext' ? ' (글자 없음)' : d.md === 'error' ? ' (글로 바꾸지 못함)' : '');
       docsEl.innerHTML =
         `<span class="cmp-docs-label">고른 논문 ${docs.length}편</span>` +
-        docs.map((d) => `<span class="cmp-doc${d.md === 'ok' ? '' : ' warn'}" title="${escapeHtml(d.title)}">${escapeHtml(d.title.slice(0, 40))}${escapeHtml(missing(d))}<button type="button" data-drop="${d.docId}" title="이 논문 빼기" aria-label="빼기">×</button></span>`).join('');
+        docs.map((d) => `<span class="cmp-doc${missing(d) ? ' warn' : ''}" title="${escapeHtml(d.title)}">${escapeHtml(d.title.slice(0, 40))}${escapeHtml(missing(d))}<button type="button" data-drop="${d.docId}" title="이 논문 빼기" aria-label="빼기">×</button></span>`).join('');
       if (!questions.length) {
         table.innerHTML = `<tbody><tr><td class="empty">위에 질문을 쓰고 [질문 추가하고 묻기]를 누르세요. 논문마다 따로 물어 한 줄씩 답을 채웁니다.<br>예: "연구 대상과 표본 수는?", "사용한 측정 도구는?", "주요 결과는?"</td></tr></tbody>`;
         return;
@@ -115,26 +117,35 @@ export const compareModule: RendererModule = {
     };
     bus.on('compare:open', (e) => void open(e));
 
-    /** MD가 아직 없는 논문이 있으면 먼저 만든다 (최대 1분 기다림) */
-    const ensureMarkdown = async () => {
-      if (!detail || !detail.docs.some((d) => d.md === 'missing' || d.md === 'error')) return;
-      statusEl.textContent = 'MD를 먼저 만드는 중…';
-      window.dispatchEvent(new CustomEvent('app:command', { detail: 'markdown-run' }));
-      const ids = new Set(detail.docs.map((d) => d.docId));
-      for (let k = 0; k < 120; k++) {
-        await new Promise((r) => setTimeout(r, 500));
-        const pending = await api.markdownPending();
-        if (!pending.some((id) => ids.has(id))) break;
-      }
-      detail = await api.compareGet(detail.session.id);
+    /** 물어볼 논문 중 MD가 아직 없는 것만 먼저 만든다 (서지를 적용하지 않은 문서는 여기서 처음 만든다) */
+    const ensureMarkdown = async (id: string, docIds: string[]) => {
+      if (!docIds.length) return;
+      preparing = true;
+      render();
+      await new Promise<void>((done) =>
+        bus.emit('markdown:need', {
+          docIds,
+          progress: (n, total) => {
+            if (detail?.session.id === id) statusEl.textContent = `글로 바꾸는 중 ${n}/${total} (다 되면 물어요)`;
+          },
+          done,
+        }),
+      );
+      const fresh = await api.compareGet(id);
+      preparing = false;
+      if (detail?.session.id === id) detail = fresh;
       render();
     };
 
     /** 예상을 보여 주고 확인을 받은 뒤 묻는다 */
     const runCells = async (cells?: Array<{ questionId: string; docId: string }>, confirm = true) => {
-      if (!detail || running) return;
-      await ensureMarkdown();
-      const est = await api.compareEstimate(detail.session.id, cells);
+      if (!detail || running || preparing) return;
+      const { id } = detail.session;
+      const lacking = detail.docs.filter((d) => (d.md === 'missing' || d.md === 'error') && (!cells || cells.some((c) => c.docId === d.docId)));
+      await ensureMarkdown(id, lacking.map((d) => d.docId));
+      const est = await api.compareEstimate(id, cells);
+      // 기다리는 사이에 다른 표로 바꿨으면 묻지 않는다
+      if (detail?.session.id !== id) return;
       if (!est.calls) {
         render();
         if (est.missing.length) void appAlert(est.missing.map((m) => `· ${m.title} — ${m.reason}`).join('\n'), '물을 수 있는 논문이 없어요');
@@ -148,10 +159,11 @@ export const compareModule: RendererModule = {
           `\n묻는 동안 다른 일을 해도 되고, 언제든 [멈추기]로 멈출 수 있습니다.`;
         if (!(await appConfirm(msg, { title: '여러 논문에 묻기', ok: '묻기' }))) return;
       }
+      if (detail?.session.id !== id) return;
       running = true;
       progress = { done: 0, total: est.calls };
       render();
-      await api.compareRun(detail.session.id, cells);
+      await api.compareRun(id, cells);
     };
 
     api.onCompareEvent((e: CompareEvent) => {

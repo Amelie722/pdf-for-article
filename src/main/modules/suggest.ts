@@ -4,6 +4,7 @@ import { Channels, type CollectionSuggestion } from '../../shared/types';
 import { CompleteError, extractJson, makeCompleter } from '../claude-complete';
 import { loadApiKey, readSettings } from '../settings-store';
 import { fromApiUsage, recordUsage } from '../usage-store';
+import { listLinks } from '../folder-links';
 import type { MainModule } from './types';
 
 const MODEL = 'claude-haiku-5-5';
@@ -42,7 +43,9 @@ export const suggestModule: MainModule = {
         titles.set(it.collection_id, list);
       }
       // 짧은 번호(C1…)로 보내고 받은 뒤 실제 ID로 바꾼다
-      const short = colls.map((c, i) => ({ key: `C${i + 1}`, id: c.id, path: pathOf(c.id) }));
+      // 폴더 컬렉션은 손으로 넣을 수 없으므로 추천하지 않는다
+      const linked = new Set(listLinks(db).map((l) => l.collection_id));
+      const short = colls.filter((c) => !linked.has(c.id)).map((c, i) => ({ key: `C${i + 1}`, id: c.id, path: pathOf(c.id) }));
       const collText = short.length
         ? short.map((c) => `[${c.key}] ${c.path}${titles.get(c.id)?.length ? `\n    들어 있는 논문: ${titles.get(c.id)!.join(' | ')}` : '\n    (아직 비어 있음)'}`).join('\n')
         : '(컬렉션이 아직 없음)';

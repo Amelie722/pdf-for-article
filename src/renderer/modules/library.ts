@@ -1,6 +1,7 @@
 // 라이브러리 (홈 화면): 왼쪽 컬렉션 트리, 가운데 논문 목록(표) 또는 카드.
 // 정렬·검색(메모·하이라이트 포함)·끌어다 분류·우클릭 메뉴·더블클릭으로 열기.
 import { formatAuthor, shortAuthors } from '../../shared/paper';
+import { FOLDER_ADD_BLOCKED, FOLDER_REMOVE_BLOCKED, type CollectionFolder } from '../../shared/folders';
 import type { TranslationBrief } from '../../shared/translation';
 import type { Collection, LibraryItem, ReadStatus } from '../../shared/types';
 import { appAlert, appConfirm, appConfirmCheck, askText, escapeHtml, toast } from '../ui';
@@ -54,6 +55,25 @@ const trHtml = (it: LibraryItem) => {
   };
   const [label, title] = labels[s];
   return `<button type="button" class="tr-tag t-${s}" data-tr="${it.doc.id}" title="${title}">${label}</button>`;
+};
+
+/** 폴더 컬렉션의 상태: 왼쪽 목록의 짧은 표시와 컬렉션 위의 설명 */
+const folderStatus = (f: CollectionFolder): { tag: string; text: string; bad: boolean } => {
+  const keep = '컬렉션의 문서는 그대로 두었어요.';
+  switch (f.state) {
+    case 'reading':
+      return { tag: f.total ? `${f.done}/${f.total}` : '읽는 중', text: f.total ? `읽는 중 ${f.done}/${f.total} (다른 일을 하셔도 돼요)` : '폴더를 읽는 중…', bad: false };
+    case 'missing':
+      return { tag: '⚠ 폴더 없음', text: `폴더를 찾을 수 없음. ${keep} 드라이브를 연결하면 저절로 다시 맞춰요.`, bad: true };
+    case 'empty':
+      return { tag: '⚠ 확인 필요', text: `폴더가 비어 보임. ${keep}`, bad: true };
+    case 'toobig':
+      return { tag: '⚠ 너무 큼', text: `폴더가 너무 커서 맞추지 않았어요 (PDF 3,000개까지). ${keep}`, bad: true };
+    case 'error':
+      return { tag: '⚠ 오류', text: '폴더를 맞추지 못했어요. [지금 다시 읽기]를 눌러 보세요.', bad: true };
+    default:
+      return { tag: 'PC 폴더', text: '', bad: false };
+  }
 };
 
 const toRow = (item: LibraryItem): Row => {
@@ -161,8 +181,11 @@ export const libraryModule: RendererModule = {
     let hasIndexLists = false;
     /** 중복 의심: 문서 id → 묶음 번호 (같은 번호끼리 같은 논문 의심) */
     let dupOf = new Map<string, number>();
+    /** PDF가 제자리에 없는 문서 */
+    let missing = new Set<string>();
 
     const isCollection = (id: string) => collections.some((c) => c.id === id);
+    const folderOf = (id: string) => collections.find((c) => c.id === id)?.folder ?? null;
     const collName = (id: string) => collections.find((c) => c.id === id)?.name ?? '';
     const collPath = (id: string): string => {
       const names: string[] = [];
@@ -194,12 +217,19 @@ export const libraryModule: RendererModule = {
     // ---- 트리 ----
     const renderTree = () => {
       const count = (id: string) => items.filter((i) => i.collectionIds.includes(id)).length;
-      const nodeHtml = (id: string, name: string, n: number, extra = '') =>
-        `<div class="node${node === id ? ' selected' : ''}" data-node="${id}" ${extra}><span class="name">${escapeHtml(name)}</span><span class="count">${n}</span></div>`;
+      const nodeHtml = (id: string, name: string, n: number, extra = '', tag = '') =>
+        `<div class="node${node === id ? ' selected' : ''}" data-node="${id}" ${extra}><span class="name">${escapeHtml(name)}</span>${tag}<span class="count">${n}</span></div>`;
       const branch = (parentId: string | null): string => {
         const kids = collections.filter((c) => c.parentId === parentId);
         if (!kids.length) return '';
-        return `<ul>${kids.map((c) => `<li>${nodeHtml(c.id, `📁 ${c.name}`, count(c.id), 'data-coll="1"')}${branch(c.id)}</li>`).join('')}</ul>`;
+        return `<ul>${kids
+          .map((c) => {
+            if (!c.folder) return `<li>${nodeHtml(c.id, `📁 ${c.name}`, count(c.id), 'data-coll="1"')}${branch(c.id)}</li>`;
+            const st = folderStatus(c.folder);
+            const tip = escapeHtml([`연결된 폴더: ${c.folder.path}`, st.text].filter(Boolean).join('\n'));
+            return `<li>${nodeHtml(c.id, `📂 ${c.name}`, count(c.id), `data-coll="1" title="${tip}"`, `<span class="pc-tag${st.bad ? ' warn' : ''}">${st.tag}</span>`)}${branch(c.id)}</li>`;
+          })
+          .join('')}</ul>`;
       };
       treeEl.innerHTML =
         `<li>${nodeHtml('all', '📚 전체', items.length)}</li>` +
@@ -207,6 +237,41 @@ export const libraryModule: RendererModule = {
         (dupOf.size ? `<li>${nodeHtml('dups', '⚠ 중복 의심', dupOf.size, 'title="같은 논문으로 보이는 항목 (DOI 또는 제목·제1저자·연도가 같음)"')}</li>` : '') +
         branch(null).replace(/^<ul>|<\/ul>$/g, '');
     };
+
+    // ---- 폴더 컬렉션: 컬렉션 위의 폴더 표시 ----
+    const folderBar = document.getElementById('lib-folder')!;
+    const renderFolderBar = () => {
+      const f = folderOf(node);
+      folderBar.hidden = !f;
+      if (!f) return void (folderBar.innerHTML = '');
+      const st = folderStatus(f);
+      folderBar.classList.toggle('warn', st.bad);
+      const b = (act: string, label: string, primary = false) => `<button type="button" data-folder="${act}"${primary ? ' class="primary"' : ''}>${label}</button>`;
+      folderBar.innerHTML =
+        `<span class="lf-path" title="${escapeHtml(f.path)}">📂 ${escapeHtml(f.path)}</span><span class="lf-sub">${f.includeSub ? '하위 폴더 포함' : '하위 폴더 빼고'}</span>` +
+        (st.text ? `<span class="lf-state">${escapeHtml(st.text)}</span>` : '') +
+        (f.unread.length ? `<button type="button" class="link-btn" data-folder="unread">읽지 못한 파일 ${f.unread.length}개</button>` : '') +
+        '<span class="spacer"></span>' +
+        (f.state === 'empty' ? b('empty', '정말 비웠어요…', true) : f.state === 'missing' || f.state === 'toobig' ? b('link', '다시 연결…', true) : b('open', '폴더 열기')) +
+        b('rescan', '지금 다시 읽기') +
+        b('unlink', '연결 끊기');
+    };
+    folderBar.addEventListener('click', (e) => {
+      const action = (e.target as HTMLElement).closest<HTMLElement>('[data-folder]')?.dataset.folder;
+      if (action && folderOf(node)) bus.emit('folder:action', { action: action as 'link', collectionId: node });
+    });
+    api.onCollectionFolderEvent((e) => {
+      const c = collections.find((x) => x.id === e.collectionId);
+      if (!c?.folder) return;
+      c.folder = e.folder;
+      renderTree();
+      if (node === c.id) renderFolderBar();
+    });
+    bus.on('library:select', ({ collectionId }) => {
+      node = collectionId;
+      selected.clear();
+      void reload();
+    });
 
     // ---- 목록·카드 ----
     const computeRows = () => {
@@ -244,6 +309,16 @@ export const libraryModule: RendererModule = {
     const dupTag = (id: string) =>
       dupOf.has(id) ? '<span class="mini-tag warn" title="같은 논문으로 보이는 항목이 더 있습니다 (왼쪽 ⚠ 중복 의심)">중복 의심</span>' : '';
 
+    const missingTag = (id: string) =>
+      missing.has(id) ? '<span class="mini-tag warn missing-tag" title="기록된 위치에 PDF가 없습니다. 파일을 되돌리거나 드라이브를 연결하거나, 옮긴 파일을 한 번 열면 다시 이어집니다. 메모와 하이라이트는 그대로입니다">파일 없음</span>' : '';
+    /** PDF가 없는 문서를 뒤에서 확인해, 달라졌을 때만 다시 그린다 */
+    const checkMissing = async () => {
+      const now = new Set(await api.missingDocuments());
+      if (now.size === missing.size && [...now].every((id) => missing.has(id))) return;
+      missing = now;
+      renderMain();
+    };
+
     const emptyText = () => (items.length ? '조건에 맞는 문서가 없습니다.' : '');
 
     const renderList = (rows: Row[]) => {
@@ -264,7 +339,7 @@ export const libraryModule: RendererModule = {
             <td class="status-cell">${statusHtml(r.item)}</td>
             <td>${escapeHtml(r.author)}</td>
             <td>${escapeHtml(r.year)}</td>
-            <td class="title">${tag}${escapeHtml(r.title)}${extrasHtml(r.item)}${dupTag(id)}</td>
+            <td class="title">${tag}${escapeHtml(r.title)}${missingTag(id)}${extrasHtml(r.item)}${dupTag(id)}</td>
             <td class="tr-cell tr-col">${trHtml(r.item)}</td>
             <td>${escapeHtml(r.journal)}</td>
             <td class="coll-cell">${collChipsHtml(r.item, 3)}</td>
@@ -298,7 +373,7 @@ export const libraryModule: RendererModule = {
             <h3>${it.paper?.isPaper ? '' : '<span class="tag-doc" title="논문이 아닌 일반 문서 (서지 없음)">문서</span>'}${escapeHtml(r.title)}</h3>
             ${byline ? `<p class="byline">${escapeHtml(byline)}</p>` : ''}
             ${r.journal ? `<p class="journal">${escapeHtml(r.journal)}</p>` : ''}
-            <div class="card-meta">${statusHtml(it)}${progressHtml(it)}${trHtml(it)}</div>
+            <div class="card-meta">${missingTag(id)}${statusHtml(it)}${progressHtml(it)}${trHtml(it)}</div>
             ${it.paper?.isPaper && hasIndexLists && it.paper.indexing.length ? `<div class="idx-badges">${indexHtml(it)}</div>` : ''}
             ${tags ? `<div class="coll-tags">${tags}</div>` : ''}
             <p class="ann-count">하이라이트 ${it.annotationCount - it.noteCount} · 메모 ${it.noteCount}</p>
@@ -318,6 +393,7 @@ export const libraryModule: RendererModule = {
       titleEl.textContent =
         node === 'all' ? '전체' : node === 'unfiled' ? '미분류' : node === 'dups' ? '중복 의심' : (collName(node) || '전체');
       countEl.textContent = `${visible.length}개`;
+      renderFolderBar();
       unlinkBtn.hidden = !(isCollection(node) && selected.size);
       deleteBtn.hidden = !selected.size;
       updateCompareBtn();
@@ -361,6 +437,7 @@ export const libraryModule: RendererModule = {
       const ids = new Set(items.map((i) => i.doc.id));
       selected = new Set([...selected].filter((id) => ids.has(id)));
       render();
+      void checkMissing().catch((err) => console.warn('[library] 파일 확인 실패', err));
     };
 
     // ---- 보기·정렬·검색 ----
@@ -560,9 +637,10 @@ export const libraryModule: RendererModule = {
 
     const unlink = async () => {
       if (!isCollection(node) || !selected.size) return;
-      await api.removeFromCollection(node, [...selected]);
-      selected.clear();
+      const { kept } = await api.removeFromCollection(node, [...selected]);
+      if (!kept) selected.clear();
       await reload();
+      if (kept) await appAlert(FOLDER_REMOVE_BLOCKED, `${kept}개는 뺄 수 없어요`);
     };
     unlinkBtn.addEventListener('click', unlink);
 
@@ -594,7 +672,9 @@ export const libraryModule: RendererModule = {
         `${what}를 라이브러리에서 삭제할까요?\n` +
         `딸린 기록: 메모 ${notes}개 · 하이라이트 ${hls}개${kos ? ` · 번역본 ${kos}개` : ''}\n` +
         `기록은 바로 지우지 않습니다. 삭제 뒤 [되돌리기](Ctrl+Z)를 누르거나, 같은 PDF를 다시 넣으면 되살아납니다.\n` +
-        `컬렉션에서만 빼려면 취소하고 "컬렉션에서 빼기"를 쓰세요.`;
+        (sel.some((i) => i.collectionIds.some(folderOf))
+          ? '연결된 폴더에 있는 PDF는 파일이 남아 있어도 라이브러리에 저절로 되살아나지 않습니다.'
+          : `컬렉션에서만 빼려면 취소하고 "컬렉션에서 빼기"를 쓰세요.`);
       const r = await appConfirmCheck(msg, {
         title: '라이브러리에서 삭제',
         ok: '삭제',
@@ -652,6 +732,8 @@ export const libraryModule: RendererModule = {
         .map((c) => {
           const inAll = sel.every((i) => i.collectionIds.includes(c.id));
           const inSome = !inAll && sel.some((i) => i.collectionIds.includes(c.id));
+          if (c.folder)
+            return `<li class="disabled" style="padding-left:${10 + depth(c) * 14}px" title="${escapeHtml(FOLDER_ADD_BLOCKED)}"><span class="chk">📂</span>${escapeHtml(c.name)} (PC 폴더)</li>`;
           return `<li data-menu="toggle" data-coll-id="${c.id}" data-in="${inAll ? 1 : 0}" style="padding-left:${10 + depth(c) * 14}px">
             <span class="chk">${inAll ? '☑' : inSome ? '▣' : '☐'}</span>${escapeHtml(c.name)}</li>`;
         })
@@ -754,6 +836,7 @@ export const libraryModule: RendererModule = {
       e.preventDefault();
       e.stopPropagation();
       n.classList.remove('drop');
+      if (folderOf(n.dataset.node!)) return void appAlert(FOLDER_ADD_BLOCKED, `"${collName(n.dataset.node!)}"에는 끌어다 넣을 수 없어요`);
       await api.addToCollection(n.dataset.node!, JSON.parse(raw) as string[]);
       await reload();
     });
@@ -782,14 +865,48 @@ export const libraryModule: RendererModule = {
     document.querySelector('[data-lib=new]')!.addEventListener('click', () => void createCollection(null));
     document.querySelector('[data-lib=sub]')!.addEventListener('click', () => needCollection() && void createCollection(node));
     document.querySelector('[data-lib=rename]')!.addEventListener('click', () => needCollection() && void renameCollection(node));
-    document.querySelector('[data-lib=delete]')!.addEventListener('click', async () => {
-      if (!needCollection()) return;
-      const c = collections.find((x) => x.id === node)!;
+    document.querySelector('[data-lib=folder]')!.addEventListener('click', () => bus.emit('folder:action', { action: 'link', collectionId: null }));
+    document.querySelector('[data-lib=delete]')!.addEventListener('click', () => needCollection() && void deleteCollection(node));
+    const deleteCollection = async (id: string) => {
+      const c = collections.find((x) => x.id === id);
+      if (!c) return;
       const hasKids = collections.some((x) => x.parentId === c.id);
-      if (!(await appConfirm(`"${c.name}" 컬렉션${hasKids ? '과 하위 컬렉션' : ''}을 삭제할까요?\nPDF 파일과 하이라이트는 지워지지 않습니다.`, { ok: '삭제', danger: true }))) return;
+      if (!(await appConfirm(`"${c.name}" 컬렉션${hasKids ? '과 하위 컬렉션' : ''}을 삭제할까요?\n${c.folder ? '연결된 PC 폴더와 ' : ''}PDF 파일과 하이라이트는 지워지지 않습니다.`, { ok: '삭제', danger: true }))) return;
       await api.deleteCollection(c.id);
-      node = 'all';
+      if (node === c.id) node = 'all';
       await reload();
+    };
+
+    // 컬렉션 우클릭 메뉴. 동작은 메뉴를 띄운 컬렉션에 적용한다 (보고 있는 컬렉션과 다를 수 있음)
+    treeEl.addEventListener('contextmenu', (e) => {
+      const id = (e.target as HTMLElement).closest<HTMLElement>('[data-coll]')?.dataset.node;
+      const c = collections.find((x) => x.id === id);
+      if (!c) return;
+      e.preventDefault();
+      const li = (act: string, label: string, cls = '') => `<li data-cm="${act}" data-cid="${c.id}"${cls ? ` class="${cls}"` : ''}>${label}</li>`;
+      const lost = c.folder?.state === 'missing' || c.folder?.state === 'toobig';
+      menu.innerHTML =
+        (c.folder
+          ? li('open', '📂 폴더 열기') + li('rescan', '지금 다시 읽기') + li('link', lost ? '다시 연결…' : '다른 폴더로 바꾸기…') + li('unlink', '연결 끊기…')
+          : li('link', '📂 폴더 연결…')) +
+        '<li class="sep"></li>' +
+        li('sub', '하위 컬렉션 추가…') +
+        li('rename', '이름 변경…') +
+        li('delete', '컬렉션 삭제…', 'danger');
+      menu.hidden = false;
+      menu.style.left = `${Math.min(e.clientX, window.innerWidth - menu.offsetWidth - 8)}px`;
+      menu.style.top = `${Math.min(e.clientY, window.innerHeight - menu.offsetHeight - 8)}px`;
+    });
+    menu.addEventListener('click', (e) => {
+      const li = (e.target as HTMLElement).closest<HTMLElement>('[data-cm]');
+      if (!li) return;
+      hideMenu();
+      const id = li.dataset.cid!;
+      const act = li.dataset.cm!;
+      if (act === 'sub') void createCollection(id);
+      else if (act === 'rename') void renameCollection(id);
+      else if (act === 'delete') void deleteCollection(id);
+      else bus.emit('folder:action', { action: act as 'link', collectionId: id });
     });
 
     // ---- 번역 표시 갱신 ----

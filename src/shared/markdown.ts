@@ -50,8 +50,10 @@ export interface MarkdownResult {
 
 /** 일괄 변환 진행 상황 */
 export interface MarkdownSummary {
-  /** MD를 만들 대상(라이브러리의 모든 문서) 수 */
+  /** MD를 만들 대상(서지 창에서 적용한 문서) 수 */
   total: number;
+  /** 아직 적용하지 않아 만들지 않은 문서 수 (오류가 아님) */
+  waiting: number;
   /** 지금 버전으로 다 만든 수 (글자 없음 포함) */
   done: number;
   notext: Array<{ docId: string; title: string }>;

@@ -22,7 +22,7 @@ const plainPdf = path.join(docs, 'receipt.pdf');
 (async () => {
   const app = await electron.launch({
     executablePath: path.join(project, 'node_modules/electron/dist/electron.exe'),
-    args: [project],
+    args: [process.env.PAPER_READER_APP_DIR || project],
     env: { ...process.env, PAPER_READER_DATA_DIR: dataDir, PAPER_READER_HIDDEN_WINDOW: '1', PAPER_READER_FAKE_TRASH: trash, PAPER_READER_FAKE_CLAUDE: '1' },
   });
   const win = await app.firstWindow();

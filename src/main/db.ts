@@ -194,6 +194,24 @@ const MIGRATIONS: string[] = [
    );`,
   // v14: 문서 언어 ('' 판별 전, ko, foreign, unknown) — 영어 논문의 번역 여부 표시용
   `ALTER TABLE documents ADD COLUMN lang TEXT NOT NULL DEFAULT '';`,
+  // v15: 폴더 컬렉션 — 컬렉션에 연결한 폴더와, 그 폴더의 어느 파일(rel, key는 소문자)이 어느 문서인지
+  `CREATE TABLE collection_folders (
+     collection_id TEXT PRIMARY KEY REFERENCES collections(id) ON DELETE CASCADE,
+     path TEXT NOT NULL,
+     include_sub INTEGER NOT NULL DEFAULT 1,
+     linked_at TEXT NOT NULL,
+     prev_path TEXT NOT NULL DEFAULT ''
+   );
+   CREATE TABLE collection_folder_files (
+     collection_id TEXT NOT NULL REFERENCES collection_folders(collection_id) ON DELETE CASCADE,
+     key TEXT NOT NULL,
+     rel TEXT NOT NULL,
+     doc_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+     size INTEGER NOT NULL,
+     mtime REAL NOT NULL,
+     PRIMARY KEY (collection_id, key)
+   );
+   CREATE INDEX idx_folder_files_doc ON collection_folder_files(doc_id);`,
 ];
 
 export class Db {
