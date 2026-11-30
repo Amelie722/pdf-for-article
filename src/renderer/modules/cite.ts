@@ -153,7 +153,7 @@ export const citeModule: RendererModule = {
         const kind = asNote ? 'note' : 'highlight';
         const linkId = ko ? crypto.randomUUID() : null;
         const made: Annotation[] = [
-          await api.addAnnotation({ docId: doc.id, page: page.index, kind, color: COLORS[0].value, text: c.quote, note, rects: found.rects, side: 'orig', linkId }),
+          await api.addAnnotation({ docId: doc.id, page: page.index, kind, color: COLORS[0].value, text: c.quote, note, rects: found.rects, side: 'orig', linkId, ko: !asNote && showKo ? c.ko : '' }),
         ];
         // 번역본이 있으면 같은 문장에도 함께 저장 (원문·번역 연결)
         if (ko) made.push(await api.addAnnotation({ docId: doc.id, page: page.index, kind, color: COLORS[0].value, text: ko.text, note, rects: ko.rects, side: 'ko', linkId }));

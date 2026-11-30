@@ -20,7 +20,7 @@ export interface PrintSheet {
 /** 끝에 붙이는 메모 목록 (쪽 위의 번호와 짝) */
 export interface PrintNotes {
   title: string;
-  items: Array<{ no: number; page: number; quote: string; note: string }>;
+  items: Array<{ no: number; page: number; quote: string; ko: string; note: string }>;
 }
 
 export interface PrintOptions {

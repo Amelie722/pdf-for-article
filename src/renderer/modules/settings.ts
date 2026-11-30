@@ -73,7 +73,7 @@ export const settingsModule: RendererModule = {
     });
 
     const usageBox = dlg.querySelector<HTMLElement>('.usage-box')!;
-    const KIND = { ask: '질문', glossary: '용어집', translate: '번역', suggest: '컬렉션 추천', compare: '여러 논문 질문' } as const;
+    const KIND = { ask: '질문', glossary: '용어집', translate: '번역', suggest: '컬렉션 추천', compare: '여러 논문 질문', highlight: '하이라이트 번역' } as const;
     const renderUsage = async (s: AppSettings) => {
       const u = await api.usageSummary();
       const tok = (t: UsageTotal) => fmtTokens(t.input + t.output + t.cacheRead + t.cacheWrite);
@@ -92,6 +92,8 @@ export const settingsModule: RendererModule = {
     const wheelBox = dlg.querySelector<HTMLInputElement>('[name=wheelZoom]')!;
     wheelBox.checked = localStorage.getItem('reader.wheelZoom') === '1';
     wheelBox.addEventListener('change', () => localStorage.setItem('reader.wheelZoom', wheelBox.checked ? '1' : '0'));
+    const hlBox = dlg.querySelector<HTMLInputElement>('[name=highlightTranslate]')!;
+    hlBox.addEventListener('change', () => run(() => api.setPreference('highlightTranslate', hlBox.checked ? '1' : '0')));
     const fieldInput = dlg.querySelector<HTMLInputElement>('[name=myField]')!;
     dlg.querySelector('[data-act=save-field]')!.addEventListener('click', () => run(() => api.setMyField(fieldInput.value)));
 
@@ -152,6 +154,7 @@ export const settingsModule: RendererModule = {
       current = s;
       showSummary(s);
       watchBox.checked = s.watchEnabled;
+      hlBox.checked = s.highlightTranslate;
       watchPathEl.textContent = s.watchFolder;
       dlg.querySelectorAll<HTMLElement>('.seg').forEach((seg) => {
         const v = (s as unknown as Record<string, string>)[seg.dataset.pref!];

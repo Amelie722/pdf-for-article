@@ -5,7 +5,7 @@ const [project, dataDir, pdfPath] = process.argv.slice(2);
 const results = [];
 const check = (n, ok, d = '') => (results.push(ok), console.log(ok ? 'PASS' : 'FAIL', n, d));
 (async () => {
-  const app = await electron.launch({ executablePath: path.join(project, 'node_modules/electron/dist/electron.exe'), args: [project], env: { ...process.env, PAPER_READER_DATA_DIR: dataDir } });
+  const app = await electron.launch({ executablePath: path.join(project, 'node_modules/electron/dist/electron.exe'), args: [process.env.PAPER_READER_APP_DIR || project], env: { ...process.env, PAPER_READER_DATA_DIR: dataDir } });
   const win = await app.firstWindow();
   win.on('pageerror', (e) => console.log('[pageerror]', e.message));
   await win.waitForSelector('#lib-table', { state: 'attached' });

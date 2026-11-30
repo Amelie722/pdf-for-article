@@ -214,7 +214,7 @@ const lock = (file) =>
   await win.evaluate(async () => {
     const id = (await window.api.listLibrary()).find((i) => i.doc.fileName === 'mixed.pdf').doc.id;
     const add = (x) => window.api.addAnnotation({ docId: id, page: 1, kind: 'note', color: '#ffd54f', text: '', note: '', rects: [], ...x });
-    await add({ text: 'Learners solve', note: '첫 메모 <b>태그</b>', rects: [{ x: 0.1, y: 0.5, w: 0.3, h: 0.02 }] });
+    await add({ text: 'Learners solve', note: '첫 메모 <b>태그</b>', ko: '학습자는 문제를 푼다', rects: [{ x: 0.1, y: 0.5, w: 0.3, h: 0.02 }] });
     await add({ note: '쪽에 붙인 메모', rects: [{ x: 0.6, y: 0.7, w: 0.02, h: 0.02 }] });
     await add({ page: 2, text: 'other page', note: '둘째 쪽 메모', rects: [{ x: 0.1, y: 0.5, w: 0.3, h: 0.02 }] });
   });
@@ -224,7 +224,7 @@ const lock = (file) =>
   const imNoted = await image(1);
   const noteText = noted.a4[1]?.text.replace(/\s/g, '') ?? '';
   check('메모 표시를 끄면 원본 그대로', plain.a4.length === 1 && imPlain.yellow === 0, `노란 점 ${imPlain.yellow}`);
-  check('켜면 하이라이트가 찍히고, 인쇄한 쪽의 메모만 맨 뒤 목록에', imNoted.yellow > 10000 && noted.a4.length === 2 && noteText.includes('첫메모<b>태그</b>') && noteText.includes('쪽에붙인메모') && !noteText.includes('둘째쪽메모'), `노란 점 ${imNoted.yellow}, ${noteText}`);
+  check('켜면 하이라이트가 찍히고, 인쇄한 쪽의 메모만 (번역과 함께) 맨 뒤 목록에', imNoted.yellow > 10000 && noted.a4.length === 2 && noteText.includes('첫메모<b>태그</b>') && noteText.includes('학습자는문제를푼다') && noteText.includes('쪽에붙인메모') && !noteText.includes('둘째쪽메모'), `노란 점 ${imNoted.yellow}, ${noteText}`);
 
   // ---- 번역본 (가짜 번역) ----
   await win.click('#btn-translate');

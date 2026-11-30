@@ -23,7 +23,7 @@
 - Claude 연결은 두 가지: Claude Code(구독, 기본) / API 키. Claude Code는 셸 없이 인자 배열로 실행하고, 도구·MCP·설정 파일을 끄고(`--tools ""` 등), `cleanEnv()`로 CLAUDE_*/ANTHROPIC_* 환경 변수를 넘기지 않는다.
   - 질문: `main/claude-session.ts`가 논문별 세션을 이어 쓴다(stream-json, `--resume`). 세션 ID는 `claude_sessions` 테이블.
   - 용어집·번역·컬렉션 추천(`modules/suggest.ts`, Haiku): `main/claude-complete.ts`의 한 번 호출. 시험에서는 `PAPER_READER_FAKE_CLAUDE=1`로 가짜 답.
-  - 사용량은 `usage-store.ts`의 `recordUsage`로 모두 기록한다 (종류: ask/glossary/translate/suggest).
+  - 사용량은 `usage-store.ts`의 `recordUsage`로 모두 기록한다 (종류: ask/glossary/translate/suggest/compare/highlight).
 - 3단계 번역: 화면 `translate-extract.ts`(블록·문장·위치 추출, 표는 세로 빈 띠로 칸을 나눠 칸 단위 블록 `cell`) → main `modules/translate.ts`(용어집·쪽 단위 번역, 쪽별 저장) → `translate-render.ts`(pdf-lib로 원본 위에 덮어 그리기, 한글 글꼴은 Windows 맑은 고딕). 문장 위치(`SentenceLink`)로 원문·번역 주석을 `link_id`로 묶는다.
   - 추출 방식을 바꾸면 `shared/translation.ts`의 `EXTRACT_VERSION`을 올린다. 예전 판 번역본은 번역 창에서 다시 번역을 권하고, 글이 같은 문장은 예전 번역을 다시 쓴다(`upgradeTranslation`).
 - 창 안 입력 칸의 Enter: `<form method="dialog">` 기본은 "첫 번째 버튼"(이 앱에선 취소)이라 `ui.ts`의 `installDialogEnterKey`가 막는다. Enter로 확인하게 할 창은 form에 `data-enter="primary"`를 붙인다.
@@ -38,7 +38,7 @@
 - 여러 논문 질문(논문별 답 표, Elicit 방식): main `modules/compare.ts`(칸 = 논문 × 질문마다 따로 호출, 재료는 문서 MD에서 참고문헌 뺀 것, JSON {found, answer, pages, quote}), 화면 `modules/compare.ts`(라이브러리 `#lib-compare`·우클릭 → `compare:open`). 표는 `compare_*` 테이블에 저장. 시험은 가짜 Claude(`<question>`이 든 프롬프트에 가짜 답).
 - 이동 기록(뒤로·앞으로): `modules/history.ts`. "뛰어서 이동"하는 코드는 이동 직전에 bus `nav:record`를 보낸다(일반 스크롤은 기록 안 함). 패널(질문 표·메모 모음)에서 문서로 갈 때는 문서를 연 뒤에 패널을 닫는다 (열기가 남기는 기록과 같은 자리로 묶이게).
 - 본문에서 찾기(Ctrl+F): 계산은 `renderer/textfind.ts`(화면과 무관, 조각 목록 → 찾은 범위), 막대·표시·이동은 `modules/find.ts`. 정확한 위치는 `PageView.textDivs`(getTextContent의 items와 같은 순서)로 구한다. 번역본에 덮인 원문 판단은 `isCovered` 하나만 쓴다.
-- 사용자가 앱을 켜 둔 동안에는 `dist`를 다시 만들지 않는다: `PAPER_READER_DIST=<임시>/dist`로 빌드하고 `<임시>`에 package.json을 복사한 뒤 `PAPER_READER_APP_DIR=<임시>`로 시험한다 (지금은 find·print·translation-tag·doc-switch·tr-run·close·table·folder·markdown·compare·delete·lock·nav·ux 시험만 지원).
+- 사용자가 앱을 켜 둔 동안에는 `dist`를 다시 만들지 않는다: `PAPER_READER_DIST=<임시>/dist`로 빌드하고 `<임시>`에 package.json을 복사한 뒤 `PAPER_READER_APP_DIR=<임시>`로 시험한다 (지금은 find·print·translation-tag·doc-switch·tr-run·close·table·folder·markdown·compare·delete·lock·nav·ux·highlight-ko·zoom-undo·fit·select 시험만 지원).
 - 인쇄(Ctrl+P): 화면 `modules/print.ts`가 PDF 원본을 쪽마다 인쇄 해상도로 새로 그려(`intent: 'print'`, 캔버스에 `alpha: false` 금지) main `modules/print.ts`에 넘기고, 숨은 창에서 `webContents.print`로 Windows 인쇄 창을 연다. 시험에서는 절대 실제 인쇄를 하지 않는다: 시험용 데이터 폴더면 코드가 막고, `PAPER_READER_FAKE_PRINT=<폴더>`면 같은 배치를 PDF로 뽑는다.
 - 번역 여부 표시: 언어는 `shared/language.ts`(문서 MD 전체의 한글 비율, `documents.lang`에 한 번 저장), 번역의 실제 상태는 `main/translation-state.ts`의 `listTranslations`(쪽 수·번역본 파일까지 확인) 하나만 쓴다. 켤 때 `resetInterrupted`가 중간에 끊긴 번역을 '멈춤'으로 바로잡는다.
 - 문서를 바꿔도 섞이지 않게: `showSheet` 창은 떠 있는 채로 다른 문서를 열 수 있고, 기다린 결과는 늦게 온다. 그래서
@@ -51,6 +51,11 @@
   - `fs.watch`를 쓰지 않는다: 폴더를 열어 두면 Windows에서 상위 폴더의 이름을 바꿀 수 없다. 폴더 수정 시각을 5초마다 보고, 약 1분마다 전부 맞춘다.
   - 폴더 컬렉션에는 손으로 넣을 수 없고(`addToCollection`이 오류), 폴더에 파일이 있는 문서는 뺄 수 없다(`removeFromCollection`의 `kept`).
 - 라이브러리에서 고를 때 나타나는 버튼이 목록을 밀지 않게 한다(`.lib-bar-row.main`은 한 줄 고정). 밀리면 더블클릭의 두 번째 클릭이 빗나가 논문이 안 열린다.
+- 하이라이트 번역: main `modules/highlight-translate.ts`, 화면 `modules/highlight-ko.ts`(annotations와는 bus `highlight:*`·`selection:translate`로 연결). 드래그가 아니라 색을 골라 칠할 때 번역한다(설정 `highlightTranslate`). `annotations.ko`는 사용자가 쓴 메모와 다른 칸이다.
+  - 출처 순서: 전체 번역의 문장(위치로 찾고, 고른 부분을 모두 덮을 때만) → `snippet_translations`(글·분야·용어가 같을 때) → Claude Haiku(규칙은 `TRANSLATE_SYSTEM`을 함께 씀, 앞뒤 글은 문맥). 앞의 둘은 Claude를 부르지 않는다. 하고 있는 같은 요청은 함께 기다린다.
+  - 결과는 문서·ID·글이 그대로인 하이라이트에만 붙인다. 번역은 만든 뒤에 붙으므로 실행 취소는 지우기 직전의 `ko`를 적어 둔다.
+  - 가짜 Claude는 보낸 글을 `globalThis.testPrompts`에 남긴다. 가짜 번역문은 서로 같으므로 시험에서는 글만 비교하지 말고 ID·연결도 확인한다.
+- 두 보기(`#viewer`, `#viewer-ko`)의 `.page`는 pdf.js 기본 테두리(투명 9px)를 없앤다. 남아 있으면 글자 위치가 어긋나 번역본과 원문이 이어지지 않는다.
 
 ## 로드맵
 1. (완료 v0.1.0) 리더, 하이라이트·메모, 모아보기

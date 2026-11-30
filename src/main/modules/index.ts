@@ -5,6 +5,7 @@ import { documentsModule } from './documents';
 import { compareModule } from './compare';
 import { duplicatesModule } from './duplicates';
 import { foldersModule } from './folders';
+import { highlightTranslateModule } from './highlight-translate';
 import { libraryModule } from './library';
 import { markdownModule } from './markdown';
 import { paperModule } from './paper';
@@ -16,4 +17,4 @@ import { watchModule } from './watch';
 import { usageModule } from './usage';
 import type { MainModule } from './types';
 
-export const modules: MainModule[] = [documentsModule, annotationsModule, paperModule, libraryModule, settingsModule, askModule, usageModule, translateModule, suggestModule, watchModule, markdownModule, duplicatesModule, compareModule, printModule, foldersModule];
+export const modules: MainModule[] = [documentsModule, annotationsModule, paperModule, libraryModule, settingsModule, askModule, usageModule, translateModule, suggestModule, watchModule, markdownModule, duplicatesModule, compareModule, printModule, foldersModule, highlightTranslateModule];

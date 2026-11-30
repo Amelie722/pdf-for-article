@@ -128,6 +128,10 @@ results.push(run('논문을 바꿔도 섞이지 않기', 'doc-switch-test.js', [
 mkdirSync(join(work, 'folder'), { recursive: true });
 results.push(run('폴더 컬렉션', 'folder-test.js', [project, join(work, 'folder')]));
 
+// 21) 하이라이트 번역
+mkdirSync(join(work, 'hlko'), { recursive: true });
+results.push(run('하이라이트 번역', 'highlight-ko-test.js', [project, join(work, 'hlko'), fixtures]));
+
 console.log('\n=== 요약 ===');
 for (const r of results) console.log(`${r.ok ? '통과' : '실패'}  ${r.name}`);
 const failed = results.filter((r) => !r.ok).length;

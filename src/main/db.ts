@@ -212,6 +212,15 @@ const MIGRATIONS: string[] = [
      PRIMARY KEY (collection_id, key)
    );
    CREATE INDEX idx_folder_files_doc ON collection_folder_files(doc_id);`,
+  // v16: 하이라이트 번역 (사용자가 쓴 메모와 다른 칸), 같은 글을 다시 묻지 않기 위한 저장
+  `ALTER TABLE annotations ADD COLUMN ko TEXT NOT NULL DEFAULT '';
+   CREATE TABLE snippet_translations (
+     doc_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+     key TEXT NOT NULL,
+     ko TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     PRIMARY KEY (doc_id, key)
+   );`,
 ];
 
 export class Db {

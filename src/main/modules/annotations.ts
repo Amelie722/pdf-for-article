@@ -16,6 +16,7 @@ interface AnnRow {
   updated_at: string;
   side?: string;
   link_id?: string | null;
+  ko?: string;
   file_name?: string;
   path?: string;
 }
@@ -33,6 +34,7 @@ const toAnnotation = (r: AnnRow): Annotation => ({
   updatedAt: r.updated_at,
   side: r.side === 'ko' ? 'ko' : 'orig',
   linkId: r.link_id ?? null,
+  ko: r.ko ?? '',
 });
 
 export const annotationsModule: MainModule = {
@@ -65,9 +67,9 @@ export const annotationsModule: MainModule = {
       const id = randomUUID();
       const now = new Date().toISOString();
       db.run(
-        `INSERT INTO annotations (id, doc_id, page, kind, color, text, note, rects, created_at, updated_at, side, link_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [id, a.docId, a.page, a.kind, a.color, a.text, a.note, JSON.stringify(a.rects), now, now, a.side ?? 'orig', a.linkId ?? null],
+        `INSERT INTO annotations (id, doc_id, page, kind, color, text, note, rects, created_at, updated_at, side, link_id, ko)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [id, a.docId, a.page, a.kind, a.color, a.text, a.note, JSON.stringify(a.rects), now, now, a.side ?? 'orig', a.linkId ?? null, a.ko ?? ''],
       );
       return byId(id);
     });

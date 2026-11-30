@@ -1,6 +1,6 @@
 // 화면 쪽 모듈끼리 주고받는 이벤트. 모듈은 서로를 직접 부르지 않고 이벤트로 연결한다.
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import type { Annotation, DocumentRecord, PaperMeta } from '../shared/types';
+import type { Annotation, DocumentRecord, PaperMeta, SnippetPart } from '../shared/types';
 import type { SentenceLink } from '../shared/translation';
 import type { Cover } from './textfind';
 
@@ -10,6 +10,14 @@ export interface BusEvents {
   'annotations:changed': { docId: string };
   /** 다른 모듈(근거 팝업 등)이 주석을 만들었을 때 — 실행 취소 목록에 넣는다 */
   'annotations:created': { annotations: Annotation[]; label: string };
+  /** 원문에 새로 하이라이트함 (번역을 붙일 수 있게) */
+  'highlight:made': { docId: string; annotations: Annotation[] };
+  /** 실행 취소했던 것을 다시 만듦 (ID가 새로 생김) */
+  'highlight:restored': { annotations: Annotation[] };
+  /** 본문의 하이라이트를 누름 */
+  'highlight:clicked': { annotation: Annotation };
+  /** 선택 메뉴의 [번역] (하이라이트하지 않음) */
+  'selection:translate': { docId: string; parts: SnippetPart[] };
   'viewer:pages-rendered': { page: number };
   /** 파일 이름 변경·이동으로 문서 정보가 바뀜 */
   'document:updated': { doc: DocumentRecord };

@@ -365,7 +365,7 @@ export const libraryModule: RendererModule = {
           const preview = it.preview
             .map(
               (p) => `<li style="--c:${p.color}" class="${p.note ? 'is-note' : ''}">
-                <span class="pv-text">${p.note ? `✎ ${escapeHtml(p.note)}` : `“${escapeHtml(p.text)}”`}</span></li>`,
+                <span class="pv-text">${p.note ? `✎ ${escapeHtml(p.note)}` : `“${escapeHtml(p.text)}”`}</span>${p.ko ? `<span class="pv-ko">${escapeHtml(p.ko)}</span>` : ''}</li>`,
             )
             .join('');
           return `<article class="paper-card${selected.has(id) ? ' selected' : ''}${it.doc.starred ? ' starred' : ''}" draggable="true" data-id="${id}" title="${escapeHtml(it.doc.path)}">

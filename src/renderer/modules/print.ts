@@ -185,7 +185,7 @@ export const printModule: RendererModule = {
           const list = all.filter((a) => (a.side ?? 'orig') === side && on.has(a.page) && a.note.trim());
           list.sort((a, b) => a.page - b.page || (a.rects[0]?.y ?? 0) - (b.rects[0]?.y ?? 0));
           list.forEach((a, i) => numbers.set(a.id, i + 1));
-          notes.push({ title: `${SIDE_NAME[side]} 메모 — ${fileName}`, items: list.map((a, i) => ({ no: i + 1, page: a.page, quote: isPin(a) ? '' : a.text, note: a.note })) });
+          notes.push({ title: `${SIDE_NAME[side]} 메모 — ${fileName}`, items: list.map((a, i) => ({ no: i + 1, page: a.page, quote: isPin(a) ? '' : a.text, ko: side === 'orig' ? (a.ko ?? '') : '', note: a.note })) });
         }
 
         const dpi = plan.length > MANY_SHEETS ? DPI_MANY : DPI;

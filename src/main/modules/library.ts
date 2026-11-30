@@ -46,12 +46,12 @@ export const libraryModule: MainModule = {
         if (!memberships.has(r.doc_id)) memberships.set(r.doc_id, []);
         memberships.get(r.doc_id)!.push(r.collection_id);
       }
-      type AnnRow = { doc_id: string; text: string; note: string; color: string; page: number };
+      type AnnRow = { doc_id: string; text: string; note: string; ko: string; color: string; page: number };
       const anns = new Map<string, AnnRow[]>();
       // 최근에 고친 것부터
       // 원문·번역에 함께 만든 주석(연결 묶음)은 한 번만 센다: 번역본 쪽 짝은 빼고, 짝 없는 번역본 주석만 넣는다
       for (const a of db.all<AnnRow>(
-        `SELECT doc_id, text, note, color, page FROM annotations a
+        `SELECT doc_id, text, note, ko, color, page FROM annotations a
          WHERE side <> 'ko' OR link_id IS NULL
             OR NOT EXISTS (SELECT 1 FROM annotations b WHERE b.link_id = a.link_id AND b.side <> 'ko')
          ORDER BY updated_at DESC`,
@@ -67,7 +67,7 @@ export const libraryModule: MainModule = {
         const notes = list.filter((a) => a.note);
         const preview = [...notes, ...list.filter((a) => !a.note)]
           .slice(0, 3)
-          .map((a) => ({ text: a.text, note: a.note, color: a.color, page: a.page }));
+          .map((a) => ({ text: a.text, note: a.note, ko: a.ko, color: a.color, page: a.page }));
         return {
           doc: toRecord(r),
           paper: papers.get(r.id) ?? null,
@@ -77,7 +77,7 @@ export const libraryModule: MainModule = {
           annotationCount: list.length,
           noteCount: notes.length,
           preview,
-          annotationText: list.map((a) => `${a.text} ${a.note}`).join(' '),
+          annotationText: list.map((a) => `${a.text} ${a.note} ${a.ko}`).join(' '),
           markdown: mds.get(r.id) ?? null,
         };
       });

@@ -45,7 +45,7 @@ function printHtml(sheets: Array<{ file: string; width: number; height: number }
     .map(
       (n) =>
         `<section><h1>${esc(n.title)}</h1>${n.items
-          .map((i) => `<article><b>${i.no}</b> <span>p.${i.page}</span>${i.quote ? `<blockquote>${esc(i.quote)}</blockquote>` : ''}<p>${esc(i.note)}</p></article>`)
+          .map((i) => `<article><b>${i.no}</b> <span>p.${i.page}</span>${i.quote ? `<blockquote>${esc(i.quote)}</blockquote>` : ''}${i.ko ? `<blockquote class="ko">${esc(i.ko)}</blockquote>` : ''}<p>${esc(i.note)}</p></article>`)
           .join('')}</section>`,
     );
   return `<!doctype html><html lang="ko"><head><meta charset="utf-8">

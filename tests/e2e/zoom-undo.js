@@ -14,7 +14,7 @@ const check = (name, ok, detail = '') => {
 (async () => {
   const app = await electron.launch({
     executablePath: path.join(project, 'node_modules/electron/dist/electron.exe'),
-    args: [project],
+    args: [process.env.PAPER_READER_APP_DIR || project],
     env: { ...process.env, PAPER_READER_DATA_DIR: path.join(work, 'data') },
   });
   const win = await app.firstWindow();

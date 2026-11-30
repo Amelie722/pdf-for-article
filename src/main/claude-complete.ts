@@ -37,6 +37,9 @@ function fakeCompleter(): Completer {
   return {
     abort: () => undefined,
     run: async (_system, prompt, onText) => {
+      // 시험이 무엇을 몇 번 보냈는지 볼 수 있게 남긴다
+      const g = globalThis as { testPrompts?: string[]; testNoFail?: boolean };
+      (g.testPrompts ??= []).push(prompt);
       // 여러 논문 질문 시험: 질문에 '없는'이 있으면 "언급 없음", 아니면 첫 [p.N] 쪽의 첫 문장을 근거로
       const cq = prompt.match(/<question>([\s\S]*?)<\/question>/);
       if (cq && prompt.includes('<paper>')) {
@@ -56,7 +59,7 @@ function fakeCompleter(): Completer {
       // 실패 시험: 논문에 이 낱말이 있으면 그 단계에서 실패하거나 빈 답을 준다 (그사이 다른 논문으로 바꿔 볼 수 있게 조금 뒤에)
       if (/FAKE(GLOSSARYFAIL|PAGEFAIL|EMPTY)/.test(prompt)) await sleep(2000);
       if (prompt.includes('<paper_excerpt>') && prompt.includes('FAKEGLOSSARYFAIL')) throw new CompleteError('시험용 용어집 실패', '');
-      if (prompt.includes('<sentences>') && prompt.includes('FAKEPAGEFAIL')) throw new CompleteError('시험용 번역 실패', '');
+      if (prompt.includes('<sentences>') && prompt.includes('FAKEPAGEFAIL') && !g.testNoFail) throw new CompleteError('시험용 번역 실패', '');
       if (prompt.includes('<sentences>') && prompt.includes('FAKEEMPTY')) return { text: '{}', usage: null };
       const m = prompt.match(/<sentences>\s*([\s\S]*?)\s*<\/sentences>/);
       if (!m) {
@@ -75,7 +78,8 @@ function fakeCompleter(): Completer {
         await sleep(150);
         onText?.(text.slice(0, Math.round((text.length * i) / 8)));
       }
-      return { text, usage: null };
+      // 하이라이트 번역은 사용량이 따로 기록되는지도 시험한다
+      return { text, usage: prompt.includes('<context_before>') ? { input_tokens: 100, output_tokens: 50 } : null };
     },
   };
 }

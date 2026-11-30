@@ -128,6 +128,7 @@ export const annotationsModule: RendererModule = {
       rects: a.rects,
       side: sideOf(a),
       linkId: a.linkId ?? null,
+      ko: a.ko ?? '',
     });
     /** 만들어진 주석들 ↔ 지운 상태를 오가는 단계 */
     const createdStep = (label: string, created: Annotation[]): UndoStep => {
@@ -136,11 +137,19 @@ export const annotationsModule: RendererModule = {
       return {
         label,
         undo: async () => {
+          // 번역은 만든 뒤에 붙으므로, 지우기 직전의 것을 적어 두어야 다시 실행할 때 함께 돌아온다
+          const now = created.length ? await api.listAnnotations(created[0].docId).catch(() => [] as Annotation[]) : [];
+          ids.forEach((id, i) => {
+            const cur = now.find((a) => a.id === id);
+            if (cur) saved[i].ko = cur.ko;
+          });
           for (const id of ids) await api.deleteAnnotation(id).catch(() => undefined);
         },
         redo: async () => {
-          ids = [];
-          for (const s of saved) ids.push((await api.addAnnotation(s)).id);
+          const again: Annotation[] = [];
+          for (const s of saved) again.push(await api.addAnnotation(s));
+          ids = again.map((a) => a.id);
+          bus.emit('highlight:restored', { annotations: again });
         },
       };
     };
@@ -198,6 +207,7 @@ export const annotationsModule: RendererModule = {
         `<span class="tb-sep"></span>` +
         `<button class="note-btn" data-action="note" title="노란색으로 칠하고 메모 남기기">칠하고 메모</button>` +
         `<button class="note-btn" data-action="note-only" title="칠하지 않고 메모만 (점선 밑줄로 표시)">메모만</button>` +
+        `<button class="note-btn ko-btn" data-action="ko" title="하이라이트하지 않고 번역만 보기">번역</button>` +
         `<button class="ask-btn" data-action="ask" title="선택한 부분을 인용해 Claude에게 질문">Claude에게 묻기</button>`;
     };
     buildToolbar();
@@ -220,6 +230,7 @@ export const annotationsModule: RendererModule = {
         setTimeout(() => {
           pending = readSelection(v.pages);
           pendingSide = side;
+          toolbar.dataset.side = side; // 번역본 쪽에서는 [번역]을 숨긴다
           if (!pending.length) return hideToolbar();
           const r = window.getSelection()!.getRangeAt(0).getBoundingClientRect();
           toolbar.hidden = false;
@@ -256,16 +267,26 @@ export const annotationsModule: RendererModule = {
         const pair = same && links.length ? counterpart(side, s.page.index, s.rects) : null;
         const linkId = pair ? crypto.randomUUID() : null;
         made.push(await api.addAnnotation({ docId, page: s.page.index, kind, color, text: s.text, note, rects: s.rects, side, linkId }));
-        if (pair) made.push(await api.addAnnotation({ docId, page: s.page.index, kind, color, text: pair.text, note, rects: pair.rects, side: other(side), linkId }));
+        if (pair) made.push(await api.addAnnotation({ docId, page: s.page.index, kind, color, text: pair.text, note, rects: pair.rects, side: other(side), linkId, ko: side === 'ko' ? s.text : '' }));
       }
       if (ctx.currentDoc()?.id === docId) pushUndo(createdStep(note ? '메모 추가' : '하이라이트 추가', made));
       bus.emit('annotations:changed', { docId });
+      // 번역은 칠한 뒤에 따로 (번역본 쪽에 칠한 것은 이미 한국어)
+      if (side === 'orig') bus.emit('highlight:made', { docId, annotations: made.filter((a) => a.side !== 'ko') });
     };
 
     toolbar.addEventListener('click', async (e) => {
       const btn = (e.target as HTMLElement).closest('button');
       if (!btn) return;
       if (btn.dataset.color) return create(btn.dataset.color, '');
+      if (btn.dataset.action === 'ko') {
+        const parts = pending.map((s) => ({ page: s.page.index, text: s.text, rects: s.rects }));
+        const docId = ctx.currentDoc()?.id;
+        hideToolbar();
+        window.getSelection()?.removeAllRanges();
+        if (docId && parts.length) bus.emit('selection:translate', { docId, parts });
+        return;
+      }
       if (btn.dataset.action === 'ask') {
         const sel = pending;
         hideToolbar();
@@ -377,7 +398,10 @@ export const annotationsModule: RendererModule = {
         const hit = items.find(
           (a) => sideOf(a) === side && a.page === page.index && a.rects.some((r) => px >= r.x && px <= r.x + r.w && py >= r.y && py <= r.y + r.h),
         );
-        if (hit) focusCard(cardFor(hit).id);
+        if (hit) {
+          focusCard(cardFor(hit).id);
+          bus.emit('highlight:clicked', { annotation: hit });
+        }
       });
     }
 
@@ -403,6 +427,7 @@ export const annotationsModule: RendererModule = {
         .map((a) => {
           const pair = a.linkId ? items.find((b) => b.linkId === a.linkId && b.id !== a.id) : undefined;
           const tag = pair ? '<span class="side-tag" title="원문·번역 양쪽에 함께 표시됨">원문↔번역</span>' : sideOf(a) === 'ko' ? '<span class="side-tag">번역본</span>' : '';
+          const ko = a.ko || (pair && sideOf(pair) === 'ko' ? pair.text : '');
           return `
         <article class="card" data-id="${a.id}" style="--c:${a.color === NO_FILL ? '#b0b6c0' : a.color}">
           <header><span class="page-tag">p.${a.page}</span>${a.color !== NO_FILL && colorLabel(a.color) ? `<span class="color-tag" style="--c:${a.color}">${escapeHtml(colorLabel(a.color))}</span>` : ''}${a.kind === 'note' ? '<span class="kind-tag">메모</span>' : ''}${tag}
@@ -412,7 +437,7 @@ export const annotationsModule: RendererModule = {
             <button class="icon" data-act="delete" title="삭제">🗑</button>
           </header>
           ${isPin(a) ? '<p class="pin-label">📝 쪽 위치에 붙인 메모</p>' : `<blockquote>${escapeHtml(a.text)}</blockquote>`}
-          ${pair && sideOf(pair) === 'ko' && pair.text ? `<blockquote class="ko-quote">${escapeHtml(pair.text)}</blockquote>` : ''}
+          ${ko ? `<blockquote class="ko-quote">${escapeHtml(ko)}</blockquote>` : ''}
           ${a.note ? `<p class="note">${escapeHtml(a.note)}</p>` : ''}
         </article>`;
         })

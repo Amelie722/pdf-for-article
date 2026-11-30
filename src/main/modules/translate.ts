@@ -99,7 +99,8 @@ const GLOSSARY_SYSTEM = `당신은 학술 논문 번역을 준비하는 용어 �
 출력: 아래 형식의 JSON 객체 하나만 씁니다. 설명을 덧붙이지 않습니다.
 {"field": "분야 이름", "terms": [{"term": "원문", "ko": "번역"}]}`;
 
-const TRANSLATE_SYSTEM = `당신은 학술 논문 전문 번역가입니다. 영어(또는 외국어) 논문 문장을 자연스러운 한국어 학술 문체로 번역합니다.
+/** 번역 규칙. 하이라이트 번역(highlight-translate.ts)도 함께 쓴다 */
+export const TRANSLATE_SYSTEM = `당신은 학술 논문 전문 번역가입니다. 영어(또는 외국어) 논문 문장을 자연스러운 한국어 학술 문체로 번역합니다.
 <field>에 적힌 학문 분야의 한국 학계에서 통용되는 용어와 문체를 씁니다.
 
 입력: <sentences> 안의 JSON 배열 [{"id": "...", "text": "..."}]

@@ -55,6 +55,33 @@ export interface Annotation {
   side?: AnnotationSide;
   /** 원문·번역 양쪽에 함께 만든 주석 묶음. 색·메모·삭제가 함께 바뀐다 */
   linkId?: string | null;
+  /** 원문 하이라이트의 한국어 번역 (사용자가 쓴 메모와 다름). 없으면 '' */
+  ko?: string;
+}
+
+/** 이보다 긴 글은 저장된 번역이 없으면 자동으로 번역하지 않고, 눌러야 번역한다 (한 쪽쯤) */
+export const AUTO_TRANSLATE_MAX = 3000;
+
+/** 번역할 글과 그 위치 */
+export interface SnippetPart {
+  page: number;
+  text: string;
+  rects: NormRect[];
+}
+export interface SnippetRequest extends SnippetPart {
+  docId: string;
+  /** 앞뒤 문맥 (뜻을 파악하는 데만 쓴다) */
+  before: string;
+  after: string;
+  /** 결과를 붙일 하이라이트. 그사이 지웠으면 붙이지 않는다 */
+  annotationId?: string;
+  /** false면 저장된 번역과 이미 하고 있는 번역만 쓴다 (없으면 null) */
+  allowClaude: boolean;
+}
+export interface SnippetResult {
+  ko: string;
+  /** saved: 전체 번역의 문장, cache: 전에 옮긴 같은 글, claude: 이번에 옮김 */
+  source: 'saved' | 'cache' | 'claude';
 }
 
 export type AnnotationSide = 'orig' | 'ko';
@@ -178,7 +205,7 @@ export interface LibraryItem {
   annotationCount: number;
   noteCount: number;
   /** 카드 미리보기: 최근 메모 우선, 없으면 하이라이트 (최대 3개) */
-  preview: Array<{ text: string; note: string; color: string; page: number }>;
+  preview: Array<{ text: string; note: string; ko: string; color: string; page: number }>;
   /** 검색용: 이 문서의 하이라이트 원문과 메모 전체 */
   annotationText: string;
   /** 논문 MD 파일 상태 (아직 안 만들었으면 null) */
@@ -210,6 +237,8 @@ export interface AppSettings {
   /** 내 주 분야 (번역 용어집 기본값) */
   myField: string;
   /** 다운로드 폴더를 지켜보다가 새 PDF를 라이브러리에 넣는다 */
+  /** 하이라이트할 때 자동으로 번역 */
+  highlightTranslate: boolean;
   watchEnabled: boolean;
   watchFolder: string;
   /** 화면 모양 */
@@ -225,7 +254,7 @@ export type ThemePref = 'system' | 'light' | 'dark';
 export type TextSizePref = 'small' | 'normal' | 'large';
 
 /** 바꿀 수 있는 화면·편의 설정 (값은 문자열로 저장) */
-export type PrefKey = 'watchEnabled' | 'theme' | 'textSize' | 'colorLabels' | 'onboardingDone';
+export type PrefKey = 'highlightTranslate' | 'watchEnabled' | 'theme' | 'textSize' | 'colorLabels' | 'onboardingDone';
 
 /** 하이라이트 색과 기본 뜻 */
 export const HIGHLIGHT_COLORS: Array<{ color: string; label: string }> = [
@@ -268,7 +297,7 @@ export interface TokenUsage {
   costUsd: number;
 }
 
-export type UsageKind = 'ask' | 'glossary' | 'translate' | 'suggest' | 'compare';
+export type UsageKind = 'ask' | 'glossary' | 'translate' | 'suggest' | 'compare' | 'highlight';
 
 /** 초록으로 고른 컬렉션 추천 */
 export interface CollectionSuggestion {
@@ -340,6 +369,10 @@ export interface Api {
   listAnnotations(docId: string): Promise<Annotation[]>;
   listAllAnnotations(): Promise<AnnotationWithDoc[]>;
   addAnnotation(a: NewAnnotation): Promise<Annotation>;
+  /** 고른 글을 한국어로. 저장된 번역이 있으면 Claude를 부르지 않는다 */
+  translateSnippet(req: SnippetRequest): Promise<SnippetResult | null>;
+  /** 저장된 문서 언어 ('' 아직 모름) */
+  documentLanguage(docId: string): Promise<Lang>;
   updateAnnotation(id: string, patch: AnnotationPatch): Promise<Annotation>;
   deleteAnnotation(id: string): Promise<void>;
 
@@ -516,6 +549,8 @@ export const Channels = {
   listAnnotations: 'annotations:list',
   listAllAnnotations: 'annotations:list-all',
   addAnnotation: 'annotations:add',
+  translateSnippet: 'highlight:translate',
+  documentLanguage: 'highlight:language',
   updateAnnotation: 'annotations:update',
   deleteAnnotation: 'annotations:delete',
   getPaper: 'paper:get',

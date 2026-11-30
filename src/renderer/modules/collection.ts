@@ -35,7 +35,7 @@ export const collectionModule: RendererModule = {
           (scopeEl.value === 'all' || (scopeEl.value === 'current' ? a.docId === docId : !!inColl.get(scopeEl.value)?.has(a.docId))) &&
           (!kindEl.value || a.kind === kindEl.value) &&
           (!colorEl.value || a.color === colorEl.value) &&
-          (!q || a.text.toLowerCase().includes(q) || a.note.toLowerCase().includes(q) || a.fileName.toLowerCase().includes(q)),
+          (!q || a.text.toLowerCase().includes(q) || a.note.toLowerCase().includes(q) || (a.ko ?? '').toLowerCase().includes(q) || a.fileName.toLowerCase().includes(q)),
       );
     };
 
@@ -62,6 +62,7 @@ export const collectionModule: RendererModule = {
             <article class="card" data-id="${a.id}" style="--c:${a.color}">
               <header><span class="page-tag">p.${a.page}</span>${a.kind === 'note' ? '<span class="kind-tag">메모</span>' : ''}</header>
               <blockquote>${escapeHtml(a.text)}</blockquote>
+              ${a.ko ? `<blockquote class="ko-quote">${escapeHtml(a.ko)}</blockquote>` : ''}
               ${a.note ? `<p class="note">${escapeHtml(a.note)}</p>` : ''}
             </article>`,
             )
@@ -111,6 +112,7 @@ export const collectionModule: RendererModule = {
           lastDoc = a.docId;
         }
         lines.push(`- (p.${a.page}) "${a.text}"`);
+        if (a.ko) lines.push(`  - 번역: ${a.ko}`);
         if (a.note) lines.push(`  - 메모: ${a.note}`);
       }
       await navigator.clipboard.writeText(lines.join('\n'));
