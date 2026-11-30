@@ -2,11 +2,11 @@
 import { existsSync } from 'node:fs';
 import { readFile, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
-import { Notification } from 'electron';
 import { EXTRACT_VERSION } from '../../shared/translation';
 import type { GlossaryEntry, LiveProgress, OpenedTranslation, SentenceLink, TPage, TranslateOptions, TranslationInfo, TranslationStatus } from '../../shared/translation';
 import { Channels } from '../../shared/types';
 import { CompleteError, extractJson, makeCompleter, type Completer } from '../claude-complete';
+import { notify } from '../notify';
 import { loadApiKey, readSettings } from '../settings-store';
 import { Worker } from 'node:worker_threads';
 import { renderTranslation } from '../translate-render';
@@ -143,6 +143,18 @@ export const translateModule: MainModule = {
   setup({ db, handle, getWindow }) {
     resetInterrupted(db);
     const jobs = new Map<string, { canceled: boolean; completer: Completer }>();
+    /** 용어집을 만드는 중인 논문 */
+    const preparing = new Set<string>();
+    const nameOf = (docId: string) => {
+      try {
+        return getDocument(db, docId).fileName;
+      } catch {
+        return '논문';
+      }
+    };
+    /** 실패 알림 (다른 논문을 보고 있거나 앱이 뒤에 있어도 알 수 있게) */
+    const notifyFailure = (docId: string, title: string, err: unknown) =>
+      notify(title, `${nameOf(docId)}\n${(err instanceof Error ? err.message : String(err)).split('\n')[0]}`.slice(0, 250));
     /** 작업 중 실시간 진행 (DB에는 저장하지 않음) */
     const live = new Map<string, LiveProgress>();
     let lastEmit = 0;
@@ -277,16 +289,20 @@ export const translateModule: MainModule = {
     handle(Channels.translationInfo, (_e, docId: string) => info(docId));
 
     handle(Channels.prepareTranslation, async (_e, docId: string, pagesIn: TPage[], opts: TranslateOptions) => {
+      // 같은 논문의 용어집·번역이 이미 돌고 있으면 겹쳐 시작하지 않는다
+      if (preparing.has(docId) || jobs.has(docId)) return info(docId);
       let pages = pagesIn;
       // 이미 번역한 쪽이 있으면 (이어하기) 추출 결과·용어집을 그대로 쓴다
       const cur = row(docId);
       const hasProgress = !!cur && (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM translation_pages WHERE doc_id = ?', [docId])?.n ?? 0) > 0;
       if (!opts.regenerate && hasProgress && cur && JSON.parse(cur.glossary).length) {
         setRow(docId, { status: 'review', error: '' });
+        emit(docId);
         return info(docId);
       }
       const prevOpts = cur ? (JSON.parse(cur.options || '{}') as TranslateOptions) : {};
       if (!pages.length && cur) pages = JSON.parse(cur.pages) as TPage[]; // 분야만 바꿔 다시 만들 때
+      if (!translatable(pages).length) throw new Error('번역할 글을 찾지 못했어요. 글자가 없는 PDF(스캔본 등)일 수 있어요.');
       const field = (opts.field ?? '').trim();
       const extractVersion = pagesIn.length ? EXTRACT_VERSION : (prevOpts as { extractVersion?: number }).extractVersion;
       setRow(docId, { status: 'glossary', options: JSON.stringify({ ...prevOpts, ...opts, field, regenerate: undefined, extractVersion }), pages: JSON.stringify(pages), error: '' });
@@ -296,8 +312,9 @@ export const translateModule: MainModule = {
         .flatMap((p) => p.blocks.filter((b) => !b.skip).flatMap((b) => b.sentences.map((s) => s.text)))
         .join('\n')
         .slice(0, 15000);
-      const { c, model, provider } = completer();
+      preparing.add(docId);
       try {
+        const { c, model, provider } = completer();
         // 논문 정보: 제목·학술지(서지), 키워드(본문에서)
         const paper = db.get<{ title: string; journal: string }>('SELECT title, journal FROM papers WHERE doc_id = ?', [docId]);
         const kw = sample.match(/(key\s?words?|index terms|주제어)\s*[:：]?\s*([^\n]{0,300})/i)?.[2] ?? '';
@@ -323,13 +340,20 @@ export const translateModule: MainModule = {
         const list = terms
           .filter((g) => g && g.term && g.ko)
           .map((g) => ({ term: String(g.term).trim(), ko: mine.get(String(g.term).trim().toLowerCase()) ?? String(g.ko).trim() }));
-        const o = JSON.parse(row(docId)!.options || '{}');
-        setRow(docId, { status: 'review', glossary: JSON.stringify(list), options: JSON.stringify({ ...o, field: decided, generated: list }) });
+        // 그사이 번역 기록을 지웠으면 되살리지 않는다
+        const now = row(docId);
+        const o = JSON.parse(now?.options || '{}');
+        if (now) setRow(docId, { status: 'review', glossary: JSON.stringify(list), options: JSON.stringify({ ...o, field: decided, generated: list }) });
       } catch (err) {
-        setRow(docId, { status: 'error', error: err instanceof CompleteError ? `${err.message}\n${err.detail}` : String(err) });
+        if (row(docId)) setRow(docId, { status: 'error', error: err instanceof CompleteError ? `${err.message}\n${err.detail}` : String(err) });
+        notifyFailure(docId, '용어집을 만들지 못했어요', err);
+      } finally {
+        preparing.delete(docId);
       }
       setLive(docId, null);
       emit(docId);
+      // 쪽 번역은 사용자가 용어집을 확인해야 시작하므로, 앱을 보고 있지 않으면 알려 준다
+      if (row(docId)?.status === 'review' && !getWindow()?.isFocused()) notify('용어집을 확인해 주세요', `${nameOf(docId)}\n확인한 뒤 번역을 시작할 수 있어요.`);
       return info(docId);
     });
 
@@ -358,9 +382,11 @@ export const translateModule: MainModule = {
       };
       setLive(docId, { stage: 'translate', stageStartedAt: runStart, sentDone: base, sentTotal, currentPage: 0, etaMs: null });
       emit(docId);
+      /** 번역문을 하나도 받지 못한 쪽: 끝난 쪽으로 저장하지 않는다 (빈 쪽이 '번역됨'으로 기록되지 않게) */
+      const empty = new Set<number>();
       /** 다음에 번역할 쪽: 보고 있는 쪽부터 뒤로, 그다음 앞쪽 */
       const nextPage = () => {
-        const todo = pages.filter((p) => !isDone(p));
+        const todo = pages.filter((p) => !isDone(p) && !empty.has(p.page));
         if (!todo.length) return undefined;
         const f = focus.get(docId) ?? todo[0].page;
         return todo.find((p) => p.page >= f) ?? todo[0];
@@ -430,6 +456,13 @@ export const translateModule: MainModule = {
             if (still) console.warn(`[translate] ${p.page}쪽: ${still}개 문장은 번역을 받지 못해 원문으로 둠`);
           }
           if (job.canceled) break;
+          // (문장이 한두 개뿐인 쪽은 기호 따위라 번역할 것이 없을 수 있어 넘어간다)
+          if (all.length > 2 && !all.some((s) => result[s.id]?.trim())) {
+            empty.add(p.page);
+            console.warn(`[translate] ${p.page}쪽: 번역문을 하나도 받지 못함`);
+            if (empty.size >= 3) break; // 답이 계속 비어 있으면 사용량만 들므로 그만둔다
+            continue;
+          }
           db.run('INSERT OR REPLACE INTO translation_pages (doc_id, page, result) VALUES (?, ?, ?)', [docId, p.page, JSON.stringify(result)]);
           base += sentsOf(p);
           progress(base, p.page);
@@ -440,6 +473,11 @@ export const translateModule: MainModule = {
         if (job.canceled) {
           setRow(docId, { status: 'canceled' });
         } else {
+          if (empty.size) throw new Error(`${[...empty].sort((a, b) => a - b).join(', ')}쪽의 번역문을 받지 못했습니다. [다시 시도]를 누르면 그 쪽부터 다시 번역합니다.`);
+          const anyText = db
+            .all<{ result: string }>('SELECT result FROM translation_pages WHERE doc_id = ?', [docId])
+            .some((x) => Object.values(JSON.parse(x.result) as Record<string, string>).some((t) => t?.trim()));
+          if (!anyText) throw new Error('번역된 내용이 없어 번역본을 만들지 않았습니다.');
           const o2 = JSON.parse(row(docId)!.options || '{}');
           if (o2.reuse) setRow(docId, { options: JSON.stringify({ ...o2, reuse: undefined }) });
           setRow(docId, { status: 'rendering' });
@@ -447,16 +485,14 @@ export const translateModule: MainModule = {
           emit(docId);
           await render(docId);
           setRow(docId, { status: 'done', error: '' });
-          if (Notification.isSupported()) {
-            const doc = getDocument(db, docId);
-            new Notification({ title: '번역 완료', body: `${doc.fileName} 번역본을 만들었습니다.` }).show();
-          }
+          notify('번역 완료', `${nameOf(docId)} 번역본을 만들었습니다.`);
         }
       } catch (err) {
         setRow(docId, {
           status: job.canceled ? 'canceled' : 'error',
           error: err instanceof CompleteError ? `${err.message}\n${err.detail}` : err instanceof Error ? err.message : String(err),
         });
+        if (!job.canceled) notifyFailure(docId, '번역하지 못했어요', err);
       } finally {
         jobs.delete(docId);
         setLive(docId, null);
@@ -492,6 +528,9 @@ export const translateModule: MainModule = {
     handle(Channels.startTranslation, (_e, docId: string, glossary: GlossaryEntry[], field: string) => {
       if (jobs.has(docId)) return;
       const r0 = row(docId);
+      // 분석하지 않은 논문은 시작할 수 없다 (예전에는 빈 번역본을 만들고 '번역됨'으로 기록했다)
+      if (!r0 || !translatable(JSON.parse(r0.pages) as TPage[]).length) throw new Error('이 논문은 아직 본문을 분석하지 않았어요. [용어집 만들기]부터 해 주세요.');
+      if (preparing.has(docId) || !['review', 'canceled', 'error'].includes(r0.status)) throw new Error('이 논문은 지금 번역을 시작할 수 있는 상태가 아니에요. 번역 창을 다시 열어 확인해 주세요.');
       const o = JSON.parse(r0?.options || '{}') as TranslateOptions & { generated?: GlossaryEntry[] };
       const f = (field ?? o.field ?? '').trim();
       if (f) {
@@ -511,7 +550,8 @@ export const translateModule: MainModule = {
 
     handle(Channels.upgradeTranslation, async (_e, docId: string, pagesIn: TPage[]): Promise<TranslationInfo> => {
       const r = row(docId);
-      if (!r || jobs.has(docId) || !pagesIn.length) return info(docId);
+      if (!r || jobs.has(docId) || preparing.has(docId)) return info(docId);
+      if (!translatable(pagesIn).length) throw new Error('번역할 글을 찾지 못했어요. 예전 번역은 그대로 두었습니다.');
       // 예전 번역: 원문 글 → 번역문
       const oldPages = JSON.parse(r.pages) as TPage[];
       const oldKo: Record<string, string> = {};

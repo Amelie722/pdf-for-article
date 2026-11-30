@@ -53,6 +53,11 @@ function fakeCompleter(): Completer {
         const first = prompt.match(/\[(C\d+)\]/)?.[1];
         return { text: JSON.stringify({ picks: first ? [{ id: first, reason: '시험용 추천' }] : [], new: first ? '' : '시험 컬렉션', newReason: '' }), usage: null };
       }
+      // 실패 시험: 논문에 이 낱말이 있으면 그 단계에서 실패하거나 빈 답을 준다 (그사이 다른 논문으로 바꿔 볼 수 있게 조금 뒤에)
+      if (/FAKE(GLOSSARYFAIL|PAGEFAIL|EMPTY)/.test(prompt)) await sleep(2000);
+      if (prompt.includes('<paper_excerpt>') && prompt.includes('FAKEGLOSSARYFAIL')) throw new CompleteError('시험용 용어집 실패', '');
+      if (prompt.includes('<sentences>') && prompt.includes('FAKEPAGEFAIL')) throw new CompleteError('시험용 번역 실패', '');
+      if (prompt.includes('<sentences>') && prompt.includes('FAKEEMPTY')) return { text: '{}', usage: null };
       const m = prompt.match(/<sentences>\s*([\s\S]*?)\s*<\/sentences>/);
       if (!m) {
         await sleep(1500);

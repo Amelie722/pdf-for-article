@@ -33,6 +33,16 @@ export const paperModule: RendererModule = {
     const statusEl = dlg.querySelector<HTMLElement>('.pd-status')!;
     let paper: PaperMeta | null = null;
     let dialogOpen = false;
+    /**
+     * 서지 창이 어느 문서의 것인지. 창은 논문 옆에 떠 있어 그대로 다른 논문을 열 수 있으므로,
+     * 창의 모든 동작은 "지금 연 문서"가 아니라 이 문서에 적용한다 (예전에는 앞 논문의 서지·파일 이름이 새 논문에 적용될 수 있었다).
+     */
+    let dlgDoc: DocumentRecord | null = null;
+    /** 창을 실제로 띄웠는지 (채우는 중이면 아직 아님) */
+    let shown = false;
+    /** 창에서 고친 것이 있는지 */
+    let touched = false;
+    const isCurrent = (docId: string) => ctx.currentDoc()?.id === docId;
 
     const showChip = () => {
       const doc = ctx.currentDoc();
@@ -97,11 +107,12 @@ export const paperModule: RendererModule = {
     idxNote.addEventListener('click', async (e) => {
       if (!(e.target as HTMLElement).closest('[data-act=idx-auto]')) return;
       e.preventDefault();
-      const doc = ctx.currentDoc();
+      const doc = dlgDoc;
       if (!doc) return;
-      paper = await api.updatePaper(doc.id, { indexMode: 'auto', indexing: [] });
-      fillIndex(paper, (await api.listJournalLists()).length);
-      bus.emit('paper:changed', { docId: doc.id, paper });
+      const p = await api.updatePaper(doc.id, { indexMode: 'auto', indexing: [] });
+      const lists = await api.listJournalLists();
+      if (dlgDoc?.id === doc.id) fillIndex(p, lists.length);
+      bus.emit('paper:changed', { docId: doc.id, paper: p });
     });
 
     // ---- 컬렉션 추천 ----
@@ -131,7 +142,7 @@ export const paperModule: RendererModule = {
     const renderColls = () => {
       const names = [...memberOf].map(pathName).filter(Boolean);
       dlg.querySelector('.pd-colls')!.textContent = `들어 있는 곳: ${names.length ? names.join(', ') : '아직 없음'}`;
-      const doc = ctx.currentDoc();
+      const doc = dlgDoc;
       const sg = doc ? sugCache.get(doc.id) : undefined;
       const rec = new Map((sg?.picks ?? []).map((p) => [p.collectionId, p.reason]));
       const ordered = treeOrdered().sort((a, b) => Number(rec.has(b.id)) - Number(rec.has(a.id)));
@@ -158,30 +169,35 @@ export const paperModule: RendererModule = {
     };
     /** 새 컬렉션을 만들고 이 문서를 바로 넣는다 */
     const createAndAdd = async (name: string) => {
-      const doc = ctx.currentDoc();
+      const doc = dlgDoc;
       if (!doc || !name.trim()) return;
       const c = await api.createCollection(name, null);
       await api.addToCollection(c.id, [doc.id]);
-      collList = await api.listCollections();
-      memberOf.add(c.id);
-      renderColls();
+      const colls = await api.listCollections();
+      if (dlgDoc?.id === doc.id) {
+        collList = colls;
+        memberOf.add(c.id);
+        renderColls();
+      }
       bus.emit('library:changed', undefined);
     };
     const addNewFromInput = async () => {
       const name = newCollEl.value.trim();
       if (!name) return void newCollEl.focus();
       const same = collList.find((c) => c.name === name && !c.parentId);
-      const doc = ctx.currentDoc();
+      const doc = dlgDoc;
       if (same && doc) {
         // 이미 같은 이름이 있으면 새로 만들지 않고 그곳에 넣는다
         if (!memberOf.has(same.id)) {
           await api.addToCollection(same.id, [doc.id]);
-          memberOf.add(same.id);
-          renderColls();
+          if (dlgDoc?.id === doc.id) {
+            memberOf.add(same.id);
+            renderColls();
+          }
           bus.emit('library:changed', undefined);
         }
       } else await createAndAdd(name);
-      newCollEl.value = '';
+      if (dlgDoc?.id === doc?.id) newCollEl.value = '';
     };
     dlg.querySelector('[data-act=new-coll]')!.addEventListener('click', () => void addNewFromInput());
     // DOI 칸에서 Enter = [DOI로 가져오기] (창은 닫히지 않는다)
@@ -195,16 +211,16 @@ export const paperModule: RendererModule = {
       }
     });
     const toggleMember = async (cid: string) => {
-      const doc = ctx.currentDoc();
+      const doc = dlgDoc;
       if (!doc) return;
-      if (memberOf.has(cid)) {
-        await api.removeFromCollection(cid, [doc.id]);
-        memberOf.delete(cid);
-      } else {
-        await api.addToCollection(cid, [doc.id]);
-        memberOf.add(cid);
+      const was = memberOf.has(cid);
+      if (was) await api.removeFromCollection(cid, [doc.id]);
+      else await api.addToCollection(cid, [doc.id]);
+      if (dlgDoc?.id === doc.id) {
+        if (was) memberOf.delete(cid);
+        else memberOf.add(cid);
+        renderColls();
       }
-      renderColls();
       bus.emit('library:changed', undefined);
     };
     chipsEl.addEventListener('click', async (e) => {
@@ -223,29 +239,31 @@ export const paperModule: RendererModule = {
       sugList.innerHTML = '';
       sugStatus.classList.remove('err');
       sugStatus.textContent = 'Claude가 초록을 읽는 중…';
+      // 일반 문서는 초록이 없으니 첫 쪽 글과 파일 이름으로 고르게 한다
+      const title = f('title').value.trim() || (dlgDoc?.fileName ?? '').replace(/\.pdf$/i, '');
       try {
         const head = await rangeText(curPdf, 1, 2);
         const { abstract, keywords } = extractAbstract(head);
-        // 일반 문서는 초록이 없으니 첫 쪽 글과 파일 이름으로 고르게 한다
-        const title = f('title').value.trim() || (ctx.currentDoc()?.fileName ?? '').replace(/\.pdf$/i, '');
         const sg = await api.suggestCollections(docId, { title, abstract: abstract || head.replace(/\s+/g, ' ').slice(0, 2500), keywords });
         if (!sg.error) sugCache.set(docId, sg);
-        if (ctx.currentDoc()?.id === docId) renderSuggest(sg);
+        if (dlgDoc?.id === docId) renderSuggest(sg);
       } catch (err) {
-        sugStatus.textContent = '추천을 받지 못했습니다.';
-        sugStatus.classList.add('err');
+        if (dlgDoc?.id === docId) {
+          sugStatus.textContent = '추천을 받지 못했습니다.';
+          sugStatus.classList.add('err');
+        }
         console.error('[paper] 컬렉션 추천 실패', err);
       } finally {
         sugBtn.disabled = false;
       }
     };
     sugBtn.addEventListener('click', () => {
-      const doc = ctx.currentDoc();
+      const doc = dlgDoc;
       if (doc) void runSuggest(doc.id);
     });
     sugList.addEventListener('click', async (e) => {
       const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('.sug-chip');
-      const doc = ctx.currentDoc();
+      const doc = dlgDoc;
       if (!btn || !doc) return;
       btn.disabled = true;
       try {
@@ -253,6 +271,7 @@ export const paperModule: RendererModule = {
           const sg = sugCache.get(doc.id);
           const name = btn.dataset.new;
           await createAndAdd(name);
+          if (dlgDoc?.id !== doc.id) return;
           const c = collList.find((x) => x.name === name && memberOf.has(x.id));
           const next: CollectionSuggestion = { picks: c ? [{ collectionId: c.id, name: c.name, reason: sg?.newReason || '새로 만든 컬렉션' }] : [], newName: '', newReason: '' };
           sugCache.set(doc.id, next);
@@ -266,13 +285,41 @@ export const paperModule: RendererModule = {
     const openDialog = async (auto: boolean) => {
       const doc = ctx.currentDoc();
       if (!doc || dialogOpen) return;
-      const cur = paper ?? (await api.getPaper(doc.id));
+      dialogOpen = true;
+      dlgDoc = doc;
+      touched = false;
+      try {
+        await fillDialog(doc, auto);
+      } catch (err) {
+        if (dlgDoc?.id === doc.id && !dlg.open) releaseDialog();
+        throw err;
+      }
+    };
+    const releaseDialog = () => {
+      dialogOpen = false;
+      dlgDoc = null;
+      shown = false;
+      touched = false;
+    };
+    /** 다른 문서로 바꾸면 서지 창을 적용하지 않고 닫는다 */
+    const leaveDialog = (nextId: string | null) => {
+      if (!dlgDoc || dlgDoc.id === nextId) return;
+      const { fileName } = dlgDoc;
+      const edited = touched && dlg.open;
+      releaseDialog();
+      if (dlg.open) dlg.close('');
+      if (edited) toast({ title: '서지 창을 닫았어요', text: `다른 문서로 바꿔서, ${fileName}에 고쳐 쓴 내용은 적용하지 않았어요.`, kind: 'warn', timeout: 9000 });
+    };
+    /** 창을 채우는 동안 다른 문서로 바꿨으면 그만둔다 */
+    const fillDialog = async (doc: DocumentRecord, auto: boolean) => {
+      const cur = paper?.docId === doc.id ? paper : await api.getPaper(doc.id);
       const [settings, lib, colls, lists] = await Promise.all([api.getSettings(), api.listLibrary(), api.listCollections(), api.listJournalLists()]);
+      const dups = cur?.isPaper ? await api.findDuplicates(doc.id).catch(() => []) : [];
+      if (dlgDoc?.id !== doc.id) return;
       fillIndex(cur, lists.length);
       collList = colls;
       memberOf = new Set(lib.find((i) => i.doc.id === doc.id)?.collectionIds ?? []);
       renderColls();
-      dialogOpen = true;
       // 컬렉션 고르기는 논문·일반 문서 모두. 추천은 새 논문이 아직 어느 컬렉션에도 없으면 자동으로, 아니면 버튼으로
       newCollEl.value = '';
       const cached = sugCache.get(doc.id);
@@ -296,7 +343,6 @@ export const paperModule: RendererModule = {
       const dupEl = dlg.querySelector<HTMLElement>('.pd-dup')!;
       dupEl.hidden = true;
       if (cur?.isPaper) {
-        const dups = await api.findDuplicates(doc.id).catch(() => []);
         if (dups.length) {
           dupEl.hidden = false;
           dupEl.textContent = `⚠ 이미 라이브러리에 있는 논문일 수 있어요 (${dups[0].level === 'doi' ? 'DOI가 같음' : '제목·제1저자·연도가 같음'}): ${dups[0].title}${dups.length > 1 ? ` 외 ${dups.length - 1}개` : ''}`;
@@ -314,11 +360,13 @@ export const paperModule: RendererModule = {
         : settings.paperFolder
           ? `옮길 곳: ${settings.paperFolder}`
           : '처음 한 번은 논문을 모아 둘 폴더를 고르는 창이 뜹니다.';
+      shown = true;
       showSheet(dlg);
     };
 
     form.addEventListener('input', (e) => {
       const name = (e.target as HTMLInputElement).name;
+      if (name !== 'newColl') touched = true; // 컬렉션은 고르는 즉시 저장된다
       // 일반 문서면 서지·파일 정리 칸을 접는다 (논문 전용 동작을 강요하지 않음). 컬렉션은 그대로 쓸 수 있다
       if (name === 'isPaper') form.classList.toggle('not-paper', !f('isPaper').checked);
       if (name === 'fileName') nameEdited = true;
@@ -329,24 +377,36 @@ export const paperModule: RendererModule = {
       const doi = f('doi').value.trim();
       if (!doi) return void (statusEl.textContent = 'DOI를 먼저 입력하세요.');
       statusEl.textContent = '서지를 찾는 중…';
+      const docId = dlgDoc?.id;
       const found = await api.lookupDoi(doi);
+      if (dlgDoc?.id !== docId) return; // 그사이 다른 문서로 바꿈
+      touched = true;
       if (!found) return void (statusEl.textContent = '찾지 못했습니다. DOI가 맞는지, 인터넷이 되는지 확인하세요.');
       fillForm(found);
       statusEl.textContent = '서지를 가져왔습니다.';
     });
     dlg.querySelector('[data-act=refind]')!.addEventListener('click', async () => {
-      const doc = ctx.currentDoc();
+      const doc = dlgDoc;
       if (!doc || !curPdf) return;
       statusEl.textContent = 'PDF를 다시 읽고 서지를 찾는 중…';
-      const found = await api.refindPaper(doc.id, await probe(curPdf));
+      let found: Partial<PaperMeta> | null = null;
+      try {
+        found = await api.refindPaper(doc.id, await probe(curPdf));
+      } catch (err) {
+        console.warn('[paper] 서지 다시 찾기 실패', err);
+      }
+      if (dlgDoc?.id !== doc.id) return; // 그사이 다른 문서로 바꿈
+      touched = true;
       if (!found) return void (statusEl.textContent = '찾지 못했습니다. 직접 고치거나 DOI를 넣어 보세요.');
       fillForm(found);
       statusEl.textContent = '새로 찾은 서지를 채웠습니다. 맞으면 [적용]을 누르세요.';
     });
 
     dlg.addEventListener('close', async () => {
-      dialogOpen = false;
-      const doc = ctx.currentDoc();
+      // close 이벤트는 늦게 온다: 앞 문서의 것이면(새 문서의 창을 채우는 중이거나 이미 띄웠으면) 새 창을 건드리지 않는다
+      if (!shown || dlg.open) return;
+      const doc = dlgDoc;
+      releaseDialog();
       const action = dlg.returnValue;
       dlg.returnValue = '';
       if (!doc) return;
@@ -359,8 +419,8 @@ export const paperModule: RendererModule = {
     });
 
     const setPrompt = async (doc: DocumentRecord, state: PromptState) => {
-      paper = await api.updatePaper(doc.id, { promptState: state });
-      bus.emit('paper:changed', { docId: doc.id, paper });
+      const p = await api.updatePaper(doc.id, { promptState: state });
+      bus.emit('paper:changed', { docId: doc.id, paper: p });
     };
 
     /**
@@ -410,20 +470,21 @@ export const paperModule: RendererModule = {
     };
 
     const apply = async (doc: DocumentRecord) => {
+      // 창의 값은 처음에 모두 읽어 둔다: 기다리는 사이에 창이 다른 문서의 것으로 바뀌어도 섞이지 않게
       const v = readForm();
-      if (v.isPaper && !(await confirmNotDuplicate(doc, v))) return;
       const idx = checkedIndex();
       const idxChanged = idx.join('|') !== idxOriginal;
-      paper = await api.updatePaper(doc.id, { ...v, confirmed: true, promptState: 'done', ...(idxChanged ? { indexing: idx, indexMode: 'manual' as const } : {}) });
-      bus.emit('paper:changed', { docId: doc.id, paper });
+      const name = f('doRename').checked ? normalizePdfName(f('fileName').value) : '';
+      const move = f('doMove').checked && !f('doMove').disabled;
+      if (v.isPaper && !(await confirmNotDuplicate(doc, v))) return;
+      const saved = await api.updatePaper(doc.id, { ...v, confirmed: true, promptState: 'done', ...(idxChanged ? { indexing: idx, indexMode: 'manual' as const } : {}) });
+      bus.emit('paper:changed', { docId: doc.id, paper: saved });
       let updated = doc;
       if (!v.isPaper) {
         // 일반 문서로 지정했으면 파일(이름·위치)은 건드리지 않는다. 목록의 논문/문서 표시는 바로 바꾼다
         bus.emit('library:changed', undefined);
         return;
       }
-      const name = f('doRename').checked ? normalizePdfName(f('fileName').value) : '';
-      const move = f('doMove').checked && !f('doMove').disabled;
       // 파일 정리 (이름 바꾸기 → 논문 폴더로). 다른 프로그램이 파일을 열고 있으면 서지는 저장된 채로 [다시 시도]를 고르게 한다
       for (;;) {
         try {
@@ -449,30 +510,42 @@ export const paperModule: RendererModule = {
 
     // ---- 문서 열릴 때 판정 ----
     bus.on('document:opened', async ({ doc, pdf }) => {
+      leaveDialog(doc.id);
       curPdf = pdf;
-      paper = await api.getPaper(doc.id);
+      if (paper?.docId !== doc.id) paper = null;
+      showChip();
+      // 늦게 온 앞 문서의 결과가 새 문서의 서지로 들어가지 않게, 받은 뒤 지금 문서인지 본다
+      let found = await api.getPaper(doc.id);
+      if (!isCurrent(doc.id)) return;
+      paper = found;
       showChip();
       // Crossref에서 가져온 서지도 다시 보낸다: main이 PDF 제목과 안 맞으면(예전에 참고문헌 DOI를 잘못 잡은 경우) 다시 찾는다
-      if (!paper || paper.source === 'crossref') {
-        const before = paper;
+      if (!found || found.source === 'crossref') {
+        const before = found;
         try {
-          paper = await api.detectPaper(doc.id, await probe(pdf));
+          found = await api.detectPaper(doc.id, await probe(pdf));
         } catch (err) {
           console.error('[paper] 판정 실패', err);
           if (!before) return;
-          paper = before;
+          found = before;
         }
-        if (ctx.currentDoc()?.id !== doc.id) return;
+        if (!isCurrent(doc.id)) return;
+        paper = found;
         showChip();
-        if (!before || paper.title !== before.title || paper.doi !== before.doi) bus.emit('paper:changed', { docId: doc.id, paper });
+        if (!before || found.title !== before.title || found.doi !== before.doi) bus.emit('paper:changed', { docId: doc.id, paper: found });
       }
       // 서지 창은 논문마다 처음 열 때 한 번만 저절로 뜬다. 그다음부터는 위쪽 논문 칩(Ctrl+I)으로 연다.
-      if (paper.isPaper && paper.promptState === '') {
+      if (found.isPaper && found.promptState === '') {
         void openDialog(true);
-        paper = await api.updatePaper(doc.id, { promptState: 'later' });
+        const later = await api.updatePaper(doc.id, { promptState: 'later' });
+        if (isCurrent(doc.id)) paper = later;
       }
     });
+    bus.on('document:updated', ({ doc }) => {
+      if (dlgDoc?.id === doc.id) dlgDoc = doc;
+    });
     bus.on('document:closed', () => {
+      leaveDialog(null);
       paper = null;
       showChip();
     });

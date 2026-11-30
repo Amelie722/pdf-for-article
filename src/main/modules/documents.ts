@@ -6,6 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { Channels, DocumentRecord, OpenedFile } from '../../shared/types';
 import type { Db } from '../db';
+import { readPdf } from '../read-pdf';
 import { getSetting } from '../settings-store';
 import type { MainModule } from './types';
 
@@ -124,6 +125,7 @@ export const documentsModule: MainModule = {
       return res.canceled ? null : res.filePaths[0] ?? null;
     });
     ctx.handle(Channels.openPath, (_e, path: string) => openDocument(ctx.db, path));
+    ctx.handle(Channels.readDocument, async (_e, docId: string) => readPdf(((await relocateDocument(ctx.db, docId)) ?? getDocument(ctx.db, docId)).path));
     ctx.handle(Channels.relocateDocument, (_e, docId: string) => relocateDocument(ctx.db, docId));
     // 켤 때 한 번: 파일이 없는 항목은 같은 내용의 파일을 가까운 곳에서 찾아 위치를 고친다 (뒤에서, 화면을 막지 않게)
     setTimeout(() => {

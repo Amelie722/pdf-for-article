@@ -1,6 +1,9 @@
 // 3단계 번역 화면: [번역] → 본문 분석 → 용어집 확인·수정 → 쪽 단위 번역(진행률·취소·이어하기) → 원문·번역 나란히 보기.
 import { fmtTokens, fmtUsd } from '../../shared/pricing';
-import type { GlossaryEntry, TranslationInfo } from '../../shared/translation';
+import type { PDFDocumentProxy } from 'pdfjs-dist';
+import type { GlossaryEntry, TranslationInfo, TranslationStatus } from '../../shared/translation';
+import type { DocumentRecord } from '../../shared/types';
+import { openPdfCopy, reasonOf } from '../pdf-copy';
 import { extractForTranslation } from '../translate-extract';
 import { appConfirm, escapeHtml, showSheet, toast } from '../ui';
 import { isCovered, type Cover } from '../textfind';
@@ -18,17 +21,24 @@ export const translateModule: RendererModule = {
     const dlg = document.getElementById('translate-dialog') as HTMLDialogElement;
     const body = dlg.querySelector<HTMLElement>('.tr-body')!;
     const actions = dlg.querySelector<HTMLElement>('.tr-actions')!;
+    // 번역 일은 논문을 바꿔도 계속되므로, 화면의 상태는 모두 문서 ID에 묶는다:
+    // - info: 지금 연 문서의 상태만 (다른 문서의 결과가 늦게 와도 넣지 않는다 → apply)
+    // - dlgDoc: 번역 창이 어느 문서의 것인지. 창의 버튼은 "지금 연 문서"가 아니라 이 문서에 적용한다
+    // - loadedFor: 번역본 보기에 불러온 문서
     let info: TranslationInfo | null = null;
+    let dlgDoc: string | null = null;
     let loadedFor: string | null = null;
+    const isCurrent = (docId: string) => ctx.currentDoc()?.id === docId;
     let provider: 'cli' | 'api' = 'cli';
 
     // ---- 보기 전환 ----
     const setSplit = (s: Split) => {
-      if (!koViewer.pdf) s = 'orig';
+      const doc = ctx.currentDoc();
+      const mine = !!koViewer.pdf && !!doc && loadedFor === doc.id;
+      if (!mine) s = 'orig';
       document.body.dataset.split = s;
       toggle.querySelectorAll<HTMLElement>('[data-split]').forEach((b) => b.classList.toggle('active', b.dataset.split === s));
-      const doc = ctx.currentDoc();
-      if (koViewer.pdf && doc) localStorage.setItem(`${SPLIT_KEY}.${doc.id}`, s);
+      if (mine) localStorage.setItem(`${SPLIT_KEY}.${doc.id}`, s);
       // 폭이 바뀌었으니 다시 맞춘다
       requestAnimationFrame(() => {
         if (s === 'both') return fitBoth();
@@ -134,49 +144,56 @@ export const translateModule: RendererModule = {
     koViewer.onTextLayer(hideCovered);
     const refreshPendingMarks = () => koViewer.pages.forEach(markPending);
 
-    let loading: Promise<void> | null = null;
-    let again = false;
-    const loadTranslation = async (docId: string): Promise<void> => {
-      if (loading) {
-        again = true; // 불러오는 중에 또 요청이 오면 끝난 뒤 한 번 더
-        return loading;
-      }
-      loading = (async () => {
-        const t = await api.openTranslation(docId);
-        if (!t || ctx.currentDoc()?.id !== docId) return;
-        const first = loadedFor !== docId;
-        const top = viewer.container.scrollTop;
-        const left = viewer.container.scrollLeft;
-        pending = new Set(t.pendingPages);
-        covers = t.covers ?? [];
-        await koViewer.load(t.data, !first);
-        koViewer.setScale(viewer.scale);
-        loadedFor = docId;
-        toggle.hidden = false;
-        if (first) setSplit((localStorage.getItem(`${SPLIT_KEY}.${docId}`) as Split) || 'both');
-        // 다시 불러와도 보던 곳 그대로
-        koViewer.container.scrollTop = top;
-        koViewer.container.scrollLeft = left;
-        bus.emit('translation:loaded', { docId, links: t.links, covers });
-      })();
-      try {
-        await loading;
-      } finally {
-        loading = null;
-      }
-      if (again) {
-        again = false;
-        await loadTranslation(docId);
-      }
+    // ---- 번역본 불러오기·내리기 ----
+    // 한 번에 하나씩 차례로 한다. 같은 문서를 또 불러 달라고 하면 기다리는 것 하나로 합치고, 다른 문서의 것은 따로 줄 세운다.
+    // 불러오는 사이에 다른 문서를 열었으면 화면에 넣지 않는다 (예전에는 앞 논문의 번역본이 새 논문 옆에 나오거나, 새 논문의 번역본이 빠질 수 있었다)
+    let chain: Promise<void> = Promise.resolve();
+    const inOrder = (job: () => Promise<void>): Promise<void> => {
+      const p = chain.catch(() => undefined).then(job);
+      chain = p;
+      return p;
     };
-    /** 쪽 번역이 끝나 번역본이 바뀌었을 때 */
+    const waiting = new Map<string, Promise<void>>();
+    /** 쪽 하나가 끝날 때마다 다시 불러왔는지 보는 값 */
     let shownDone = -1;
-    const unload = async () => {
-      await koViewer.close();
+
+    const unloadNow = async () => {
       loadedFor = null;
+      await koViewer.close();
       toggle.hidden = true;
       setSplit('orig');
       bus.emit('translation:cleared', undefined);
+    };
+    const loadNow = async (docId: string) => {
+      if (!isCurrent(docId)) return;
+      const t = await api.openTranslation(docId);
+      if (!t || !isCurrent(docId)) return;
+      const first = loadedFor !== docId;
+      const top = viewer.container.scrollTop;
+      const left = viewer.container.scrollLeft;
+      pending = new Set(t.pendingPages);
+      covers = t.covers ?? [];
+      await koViewer.load(t.data, !first);
+      if (!isCurrent(docId)) return unloadNow();
+      koViewer.setScale(viewer.scale);
+      loadedFor = docId;
+      toggle.hidden = false;
+      if (first) setSplit((localStorage.getItem(`${SPLIT_KEY}.${docId}`) as Split) || 'both');
+      // 다시 불러와도 보던 곳 그대로
+      koViewer.container.scrollTop = top;
+      koViewer.container.scrollLeft = left;
+      bus.emit('translation:loaded', { docId, links: t.links, covers });
+    };
+    const loadTranslation = (docId: string): Promise<void> => {
+      let p = waiting.get(docId);
+      if (!p) {
+        p = inOrder(() => {
+          waiting.delete(docId);
+          return loadNow(docId);
+        });
+        waiting.set(docId, p);
+      }
+      return p;
     };
 
     // ---- 진행 표시 ----
@@ -193,11 +210,12 @@ export const translateModule: RendererModule = {
       const s = Math.max(0, Math.round(ms / 1000));
       return s >= 3600 ? `${Math.floor(s / 3600)}시간 ${Math.floor((s % 3600) / 60)}분` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
     };
-    /** 본문 추출은 화면에서 하므로 여기서 따로 센다 */
-    let extracting: { page: number; total: number; startedAt: number } | null = null;
+    /** 본문 분석은 화면 쪽에서 하므로 여기서 따로 센다 (문서마다: 다른 논문을 보는 동안에도 계속된다) */
+    const analyzing = new Map<string, { page: number; total: number; startedAt: number }>();
 
     const updateButton = () => {
       const i = info;
+      const extracting = analyzing.get(ctx.currentDoc()?.id ?? '');
       const busy = !!extracting || (!!i && ['glossary', 'translating', 'rendering'].includes(i.status));
       btn.classList.toggle('busy', busy);
       const pct = i ? Math.round(fraction(i) * 100) : 0;
@@ -227,6 +245,7 @@ export const translateModule: RendererModule = {
 
     /** 단계 목록 + 막대 + 숫자 */
     const progressHtml = (i: TranslationInfo) => {
+      const extracting = analyzing.get(i.docId);
       const stage = extracting ? 'extract' : i.status === 'glossary' ? 'glossary' : i.status === 'rendering' ? 'render' : i.status === 'translating' ? 'translate' : '';
       const order = ['extract', 'glossary', 'translate', 'render'];
       const idx = order.indexOf(stage);
@@ -293,7 +312,13 @@ export const translateModule: RendererModule = {
     const renderDialog = () => {
       const i = info;
       const doc = ctx.currentDoc();
-      if (!i || !doc) return;
+      if (!i || !doc || i.docId !== doc.id) return;
+      dlgDoc = i.docId;
+      if (analyzing.has(i.docId)) {
+        body.innerHTML = `<p>본문을 분석하고 있어요. 다른 논문을 보아도 계속돼요.</p>${progressHtml(i)}`;
+        actions.innerHTML = button('닫기', 'close', true);
+        return;
+      }
       const cost = provider === 'cli' ? '내 Claude 구독으로 번역해요 (구독 한도에서 차감).' : 'API 키로 번역해요 (쓴 만큼 결제).';
       const progress = progressHtml(i);
       let html = '';
@@ -307,7 +332,7 @@ export const translateModule: RendererModule = {
           acts = button('닫기', 'close') + button('용어집 만들기', 'prepare', true);
           break;
         case 'glossary':
-          html = `<p>용어집을 만드는 중입니다. 다 되면 확인할 수 있게 보여 드립니다.</p>${progress}`;
+          html = `<p>용어집을 만드는 중이에요. 다른 논문을 보아도 계속되고, 다 되면 알려 드려요.</p>${progress}`;
           acts = button('닫기', 'close');
           break;
         case 'review':
@@ -354,16 +379,69 @@ export const translateModule: RendererModule = {
       const doc = ctx.currentDoc();
       if (!doc) return;
       provider = (await api.getSettings()).claudeProvider;
-      info = await api.translationInfo(doc.id);
+      apply(await api.translationInfo(doc.id));
+    };
+    /** 받은 상태를 화면에. 지금 연 문서의 것이 아니면 넣지 않는다 */
+    const apply = (i: TranslationInfo) => {
+      if (!isCurrent(i.docId)) return;
+      info = i;
       updateButton();
       if (dlg.open) renderDialog();
     };
 
     const open = async () => {
-      if (!ctx.currentDoc()) return;
+      const doc = ctx.currentDoc();
+      if (!doc) return;
       await refresh();
+      if (!isCurrent(doc.id) || info?.docId !== doc.id) return;
       renderDialog();
       if (!dlg.open) showSheet(dlg);
+    };
+    // close 이벤트는 늦게 온다: 그사이 다른 문서의 창으로 다시 열렸으면 그대로 둔다
+    dlg.addEventListener('close', () => {
+      if (!dlg.open) dlgDoc = null;
+    });
+
+    /** 본문 분석. 화면의 PDF가 아니라 따로 연 사본을 읽으므로, 다른 논문을 열거나 라이브러리로 가도 끊기지 않는다 */
+    const analyze = async (docId: string, excludeRefs: boolean) => {
+      const startedAt = Date.now();
+      const show = (page: number, total: number) => {
+        analyzing.set(docId, { page, total, startedAt });
+        if (!isCurrent(docId)) return;
+        updateButton();
+        if (dlg.open) renderDialog();
+      };
+      show(0, 1);
+      let pdf: PDFDocumentProxy | null = null;
+      try {
+        pdf = await openPdfCopy(api, docId);
+        return await extractForTranslation(pdf, { excludeRefs }, show);
+      } finally {
+        analyzing.delete(docId);
+        void pdf?.destroy();
+      }
+    };
+    /** 문서마다 한 번에 하나의 일만 (단추를 거듭 눌러 겹쳐 시작하지 않게). 실패하면 어느 문서의 무엇이 왜 안 됐는지 알린다 */
+    const working = new Set<string>();
+    const work = async (doc: DocumentRecord, what: string, job: () => Promise<void>) => {
+      if (working.has(doc.id)) return;
+      working.add(doc.id);
+      try {
+        await job();
+      } catch (err) {
+        console.error(`[translate] ${what}`, doc.id, err);
+        toast({ title: what, text: `${doc.fileName}: ${reasonOf(err)}`, kind: 'warn', timeout: 15000 });
+      } finally {
+        working.delete(doc.id);
+        if (isCurrent(doc.id)) await refresh().catch((err) => console.error('[translate] 상태를 읽지 못함', err));
+      }
+    };
+    /** 보고 있는 쪽부터 번역하게 (그 문서를 보고 있을 때만) */
+    const focusHere = async (docId: string) => {
+      if (isCurrent(docId)) await api.focusTranslation(docId, viewer.currentPage());
+    };
+    const closeFor = (docId: string) => {
+      if (dlg.open && dlgDoc === docId) dlg.close();
     };
 
     body.addEventListener('click', (e) => {
@@ -379,99 +457,100 @@ export const translateModule: RendererModule = {
     actions.addEventListener('click', async (e) => {
       const act = (e.target as HTMLElement).closest<HTMLElement>('[data-act]')?.dataset.act;
       const doc = ctx.currentDoc();
-      if (!act || !doc) return;
+      if (!act) return;
       if (act === 'close') return dlg.close();
-      if (act === 'prepare' || act === 'resume') {
-        if (act === 'resume' && info && info.glossary.length) {
-          await api.focusTranslation(doc.id, viewer.currentPage());
-          await api.startTranslation(doc.id, info.glossary, info.field);
+      // 창이 보여 주는 문서와 지금 연 문서가 다르면 아무것도 하지 않는다 (논문을 바꾸면 창을 닫지만, 한 번 더 막는다)
+      if (!doc || doc.id !== dlgDoc || info?.docId !== doc.id) return dlg.close();
+      const docId = doc.id;
+      const now = info;
+      if (act === 'prepare' || (act === 'resume' && !now.glossary.length)) {
+        const excludeRefs = body.querySelector<HTMLInputElement>('[name=excludeRefs]')?.checked ?? now.excludeRefs ?? true;
+        await work(doc, '번역 준비를 하지 못했어요', async () => {
+          const pages = await analyze(docId, excludeRefs);
+          apply({ ...now, status: 'glossary', live: { stage: 'glossary', stageStartedAt: Date.now(), sentDone: 0, sentTotal: 0, currentPage: 0, etaMs: null } });
+          apply(await api.prepareTranslation(docId, pages, { excludeRefs }));
+        });
+      } else if (act === 'start' || act === 'resume') {
+        const glossary = act === 'start' ? readGlossary() : now.glossary;
+        const field = act === 'start' ? (body.querySelector<HTMLInputElement>('[name=field]')?.value.trim() ?? '') : now.field;
+        await work(doc, '번역을 시작하지 못했어요', async () => {
+          await focusHere(docId);
+          await api.startTranslation(docId, glossary, field);
+          closeFor(docId); // 번역되는 쪽을 바로 볼 수 있게 창을 닫는다 (진행은 위쪽 버튼에)
           await refresh();
-          dlg.close();
-          return void loadTranslation(doc.id);
-        }
-        const excludeRefs = body.querySelector<HTMLInputElement>('[name=excludeRefs]')?.checked ?? true;
-        extracting = { page: 0, total: viewer.pdf!.numPages, startedAt: Date.now() };
-        const showExtract = () => {
-          updateButton();
-          if (dlg.open) {
-            body.innerHTML = `<p>본문을 분석하는 중입니다.</p>${progressHtml(info!)}`;
-            actions.innerHTML = button('닫기', 'close');
-          }
-        };
-        showExtract();
-        let pages;
-        try {
-          pages = await extractForTranslation(viewer.pdf!, { excludeRefs }, (page, total) => {
-            extracting = { ...extracting!, page, total };
-            showExtract();
-          });
-        } finally {
-          extracting = null;
-        }
-        info = { ...info!, status: 'glossary', live: { stage: 'glossary', stageStartedAt: Date.now(), sentDone: 0, sentTotal: 0, currentPage: 0, etaMs: null } };
-        updateButton();
-        renderDialog();
-        info = await api.prepareTranslation(doc.id, pages, { excludeRefs });
-        updateButton();
-        renderDialog();
-      } else if (act === 'start') {
-        const g = readGlossary();
-        const field = body.querySelector<HTMLInputElement>('[name=field]')?.value.trim() ?? '';
-        await api.focusTranslation(doc.id, viewer.currentPage());
-        await api.startTranslation(doc.id, g, field);
-        await refresh();
-        dlg.close(); // 번역되는 쪽을 바로 볼 수 있게 창을 닫는다 (진행은 위쪽 버튼에)
-        await loadTranslation(doc.id);
+          await loadTranslation(docId);
+        });
       } else if (act === 'regen') {
-        // 분야를 바꿔 용어집 다시 만들기 (추출 결과는 그대로 쓴다)
+        // 분야를 바꿔 용어집 다시 만들기 (분석 결과는 그대로 쓴다)
         const field = body.querySelector<HTMLInputElement>('[name=field]')?.value.trim() ?? '';
-        info = { ...info!, status: 'glossary', live: { stage: 'glossary', stageStartedAt: Date.now(), sentDone: 0, sentTotal: 0, currentPage: 0, etaMs: null } };
-        updateButton();
-        renderDialog();
-        info = await api.prepareTranslation(doc.id, [], { excludeRefs: true, field, regenerate: true });
-        updateButton();
-        renderDialog();
+        await work(doc, '용어집을 다시 만들지 못했어요', async () => {
+          apply({ ...now, status: 'glossary', live: { stage: 'glossary', stageStartedAt: Date.now(), sentDone: 0, sentTotal: 0, currentPage: 0, etaMs: null } });
+          apply(await api.prepareTranslation(docId, [], { excludeRefs: now.excludeRefs ?? true, field, regenerate: true }));
+        });
       } else if (act === 'upgrade') {
-        // 새 방식으로 다시 추출 → 예전 번역 다시 쓰기 → 남은 문장만 번역
-        extracting = { page: 0, total: viewer.pdf!.numPages, startedAt: Date.now() };
-        let pages;
-        try {
-          pages = await extractForTranslation(viewer.pdf!, { excludeRefs: info?.excludeRefs ?? true }, (page, total) => {
-            extracting = { ...extracting!, page, total };
-            updateButton();
-            if (dlg.open) body.innerHTML = `<p>본문을 다시 분석하는 중입니다.</p>${progressHtml(info!)}`;
-          });
-        } finally {
-          extracting = null;
-        }
-        info = await api.upgradeTranslation(doc.id, pages);
-        await api.focusTranslation(doc.id, viewer.currentPage());
-        await api.startTranslation(doc.id, info.glossary, info.field);
-        await refresh();
-        dlg.close();
-        await loadTranslation(doc.id);
+        // 새 방식으로 다시 분석 → 예전 번역 다시 쓰기 → 남은 문장만 번역
+        await work(doc, '다시 번역하지 못했어요', async () => {
+          const pages = await analyze(docId, now.excludeRefs ?? true);
+          const up = await api.upgradeTranslation(docId, pages);
+          apply(up);
+          await focusHere(docId);
+          await api.startTranslation(docId, up.glossary, up.field);
+          closeFor(docId);
+          await refresh();
+          await loadTranslation(docId);
+        });
       } else if (act === 'cancel') {
-        await api.cancelTranslation(doc.id);
+        await api.cancelTranslation(docId);
       } else if (act === 'delete') {
-        if (!(await appConfirm('번역 기록과 번역본 PDF를 지울까요? 번역본 쪽 하이라이트·메모도 지워집니다. (원문 쪽은 남습니다)', { ok: '지우기', danger: true }))) return;
-        await api.deleteTranslation(doc.id);
-        await unload();
-        await refresh();
-        bus.emit('annotations:changed', { docId: doc.id });
+        if (!(await appConfirm(`번역 기록과 번역본 PDF를 지울까요? 번역본 쪽 하이라이트·메모도 지워집니다. (원문 쪽은 남습니다)\n\n${doc.fileName}`, { ok: '지우기', danger: true }))) return;
+        await work(doc, '번역본을 지우지 못했어요', async () => {
+          await api.deleteTranslation(docId);
+          await inOrder(async () => {
+            if (loadedFor === docId) await unloadNow();
+          });
+          bus.emit('annotations:changed', { docId });
+        });
       }
     });
 
+    // 다른 논문을 보거나 라이브러리에 있을 때 용어집이 다 되거나 실패하면 알린다 (끝난 것은 Windows 알림이 있다)
+    const lastStatus = new Map<string, TranslationStatus>();
+    const tellElsewhere = async (i: TranslationInfo) => {
+      const was = lastStatus.get(i.docId);
+      lastStatus.set(i.docId, i.status);
+      const ready = was === 'glossary' && i.status === 'review';
+      if (isCurrent(i.docId) || !(ready || (i.status === 'error' && was !== 'error'))) return;
+      const doc = (await api.listLibrary()).find((x) => x.doc.id === i.docId)?.doc;
+      if (!doc) return;
+      toast({
+        title: ready ? '용어집을 확인해 주세요' : '번역하지 못했어요',
+        text: ready ? `${doc.fileName} — 확인한 뒤 번역을 시작할 수 있어요.` : `${doc.fileName}: ${(i.error ?? '').split('\n')[0]}`,
+        kind: ready ? 'ok' : 'warn',
+        actions: [
+          {
+            label: ready ? '확인하러 가기' : '이 논문 열기',
+            primary: true,
+            run: () =>
+              void ctx.openPath(doc.path).then(
+                () => bus.emit('translation:show', { docId: doc.id, dialog: true }),
+                (err) => toast({ title: '논문을 열지 못했어요', text: reasonOf(err), kind: 'warn' }),
+              ),
+          },
+        ],
+        timeout: 20000,
+      });
+    };
+
     api.onTranslationEvent(async (i) => {
-      if (ctx.currentDoc()?.id !== i.docId) return;
+      void tellElsewhere(i).catch((err) => console.warn('[translate] 알리지 못함', err));
+      if (!isCurrent(i.docId)) return;
       const was = info?.status;
-      info = i;
-      updateButton();
-      if (dlg.open) renderDialog();
+      apply(i);
       refreshPendingMarks();
       // 쪽 하나가 끝날 때마다(또는 완료 시) 번역본을 다시 불러와 그 쪽을 바로 보여 준다
       if ((i.donePages !== shownDone && i.donePages > 0) || (i.status === 'done' && was !== 'done')) {
         shownDone = i.donePages;
-        await loadTranslation(i.docId);
+        await loadTranslation(i.docId).catch((err) => console.error('[translate] 번역본을 불러오지 못함', err));
       }
     });
 
@@ -479,9 +558,9 @@ export const translateModule: RendererModule = {
     let focusTimer: ReturnType<typeof setTimeout> | null = null;
     const reportFocus = () => {
       const doc = ctx.currentDoc();
-      if (!doc || info?.status !== 'translating') return;
+      if (!doc || info?.docId !== doc.id || info.status !== 'translating') return;
       if (focusTimer) clearTimeout(focusTimer);
-      focusTimer = setTimeout(() => void api.focusTranslation(doc.id, viewer.currentPage()), 400);
+      focusTimer = setTimeout(() => void focusHere(doc.id), 400);
     };
     viewer.container.addEventListener('scroll', reportFocus);
     koViewer.container.addEventListener('scroll', reportFocus);
@@ -494,11 +573,25 @@ export const translateModule: RendererModule = {
     /** 문서를 연 뒤 번역 상태를 읽고 번역본을 불러오는 일 */
     let ready: Promise<void> = Promise.resolve();
     bus.on('document:opened', ({ doc }) => {
+      // 앞 논문의 창·상태·번역본을 바로 치운다 (새 논문 것은 아래에서 새로 읽는다)
+      if (dlg.open && dlgDoc !== doc.id) dlg.close();
+      if (info?.docId !== doc.id) {
+        info = null;
+        shownDone = -1;
+        updateButton();
+      }
+      if (loadedFor !== doc.id) {
+        toggle.hidden = true;
+        setSplit('orig');
+      }
       ready = (async () => {
-        if (loadedFor && loadedFor !== doc.id) await unload();
+        await inOrder(async () => {
+          if (loadedFor && !isCurrent(loadedFor)) await unloadNow();
+        });
         await refresh();
-        shownDone = info?.donePages ?? -1;
-        if (info && (info.status === 'done' || info.donePages > 0 || info.status === 'translating')) await loadTranslation(doc.id);
+        if (!isCurrent(doc.id) || info?.docId !== doc.id) return;
+        shownDone = info.donePages;
+        if (info.status === 'done' || info.donePages > 0 || info.status === 'translating') await loadTranslation(doc.id);
       })();
       ready.catch((err) => console.error('[translate] 번역본을 불러오지 못함', err));
     });
@@ -507,14 +600,14 @@ export const translateModule: RendererModule = {
       try {
         await ready;
       } catch (err) {
-        const why = (err instanceof Error ? err.message : String(err)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '');
-        toast({ title: '번역본을 불러오지 못했어요', text: why, kind: 'warn' });
+        toast({ title: '번역본을 불러오지 못했어요', text: reasonOf(err), kind: 'warn' });
       }
       if (ctx.currentDoc()?.id !== docId) return;
       if (koViewer.pdf && loadedFor === docId) setSplit('both');
       if (dialog) await open();
     });
     bus.on('document:closed', () => {
+      if (dlg.open) dlg.close();
       info = null;
       loadedFor = null;
       shownDone = -1;

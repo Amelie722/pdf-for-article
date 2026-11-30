@@ -87,11 +87,12 @@ export interface TranslationInfo {
 
 /**
  * 라이브러리에 보여 줄 번역의 실제 상태 (번역이 전혀 없으면 null).
- * done: 다 했고 번역본 파일도 있음, missing: 다 했지만 파일이 없어짐(논문을 열면 저장된 번역으로 다시 만든다),
- * running: 번역하는 중, stopped: 일부만 하고 멈춤
+ * glossary: 용어집을 만드는 중, review: 용어집이 다 돼서 사용자가 확인해야 시작함,
+ * running: 번역하는 중, stopped: 멈춤(이어서 할 수 있음), failed: 실패(다시 할 수 있음),
+ * done: 다 했고 번역본 파일도 있음, missing: 다 했지만 파일이 없어짐(논문을 열면 저장된 번역으로 다시 만든다)
  */
 export interface TranslationBrief {
-  state: 'done' | 'missing' | 'running' | 'stopped';
+  state: 'glossary' | 'review' | 'running' | 'stopped' | 'failed' | 'done' | 'missing';
   donePages: number;
   totalPages: number;
 }

@@ -208,10 +208,14 @@ function showStar(doc: DocumentRecord | null) {
 }
 starBtnEl.addEventListener('click', async () => {
   if (!current) return;
+  const { id } = current;
   const on = !current.starred;
-  await api.setStarred([current.id], on);
-  current = { ...current, starred: on };
-  showStar(current);
+  await api.setStarred([id], on);
+  // 그사이 다른 문서를 열었으면 그 문서의 별은 건드리지 않는다
+  if (current?.id === id) {
+    current = { ...current, starred: on };
+    showStar(current);
+  }
   bus.emit('library:changed', undefined);
 });
 

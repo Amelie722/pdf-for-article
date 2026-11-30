@@ -322,6 +322,8 @@ export type CliLoginState = 'in' | 'out' | 'unknown';
 export interface Api {
   openFileDialog(): Promise<string | null>;
   openPath(path: string): Promise<OpenedFile>;
+  /** PDF 내용만 읽는다 (문서를 연 것으로 치지 않음). 화면과 따로 여는 사본용 */
+  readDocument(docId: string): Promise<Uint8Array>;
   getInitialPath(): Promise<string | null>;
   onOpenPath(cb: (path: string) => void): void;
   onDownloadArrived(cb: (e: DownloadArrived) => void): void;
@@ -484,6 +486,7 @@ export interface Api {
 export const Channels = {
   openFileDialog: 'documents:open-dialog',
   openPath: 'documents:open-path',
+  readDocument: 'documents:read',
   getInitialPath: 'documents:initial-path',
   openPathEvent: 'documents:open-path-event',
   setReadingPosition: 'documents:set-reading-position',

@@ -2,8 +2,9 @@
 import { fmtTokens, fmtUsd } from '../../shared/pricing';
 import { AppSettings, AskEvent, CLAUDE_MODELS, ChatMessage, TokenUsage } from '../../shared/types';
 import { Citation, parseAnswer, renderAnswer } from '../citations';
+import { openPdfCopy, reasonOf } from '../pdf-copy';
 import { fullText } from '../pdftext';
-import { appConfirm, el, escapeHtml, showSidebarTab } from '../ui';
+import { appConfirm, el, escapeHtml, showSidebarTab, toast } from '../ui';
 import type { RendererContext, RendererModule } from './types';
 
 const BILLING_URL = 'https://console.anthropic.com/settings/billing';
@@ -22,7 +23,8 @@ export const askModule: RendererModule = {
 
     let settings: AppSettings | null = null;
     let quote: { text: string; page: number } | null = null;
-    let running: { requestId: string; docId: string; bubble: HTMLElement; text: string } | null = null;
+    /** 답을 기다리는 질문. 다른 논문을 열어도 계속되므로 어느 논문의 것인지 함께 둔다 */
+    let running: { requestId: string; docId: string; fileName: string; bubble: HTMLElement; text: string } | null = null;
     const textCache = new Map<string, Promise<{ text: string; truncatedAtPage?: number }>>();
 
     const ready = () => !!settings && (settings.claudeProvider === 'cli' ? !!settings.cliPath : settings.hasApiKey);
@@ -48,6 +50,7 @@ export const askModule: RendererModule = {
       const doc = ctx.currentDoc();
       if (!doc) return void (usageEl.hidden = true);
       const t = await api.docUsage(doc.id);
+      if (ctx.currentDoc()?.id !== doc.id) return;
       usageEl.hidden = !t.count;
       usageEl.textContent = `이 논문 누적: 질문 ${t.count}회 · 토큰 ${fmtTokens(t.input + t.output + t.cacheRead + t.cacheWrite)} · ${costLabel(t.costUsd)}`;
       usageEl.title = `입력 ${fmtTokens(t.input)} · 출력 ${fmtTokens(t.output)} · 캐시 읽기 ${fmtTokens(t.cacheRead)} · 캐시 쓰기 ${fmtTokens(t.cacheWrite)}${
@@ -76,7 +79,9 @@ export const askModule: RendererModule = {
           <button data-act="settings" class="primary">설정 열기</button></div>`;
         return;
       }
-      if (!messages.length && !running) {
+      // 다른 논문의 답이 이 논문의 대화에 나오지 않게
+      const mine = running?.docId === ctx.currentDoc()?.id ? running : null;
+      if (!messages.length && !mine) {
         // 긴 설명 대신 눌러서 바로 보내는 예시 질문
         const examples = ['연구 질문과 핵심 결과를 정리해 줘', '연구 방법의 한계는?', '내 연구에 인용할 만한 부분은?', '통계 분석 결과를 쉽게 설명해 줘'];
         logEl.innerHTML = `<div class="ask-empty"><p class="ask-empty-title">이 논문에 대해 물어보세요</p>
@@ -85,13 +90,15 @@ export const askModule: RendererModule = {
         return;
       }
       for (const m of messages) logEl.appendChild(bubble(m));
-      if (running) logEl.appendChild(running.bubble);
+      if (mine) logEl.appendChild(mine.bubble);
       logEl.scrollTop = logEl.scrollHeight;
     };
 
     const reload = async () => {
       const doc = ctx.currentDoc();
-      messages = doc ? await api.chatHistory(doc.id) : [];
+      const list = doc ? await api.chatHistory(doc.id) : [];
+      if (ctx.currentDoc()?.id !== doc?.id) return; // 그사이 다른 논문으로 바꿈
+      messages = list;
       render();
       void refreshDocUsage();
     };
@@ -109,9 +116,11 @@ export const askModule: RendererModule = {
     quoteBox.querySelector('[data-act=unquote]')!.addEventListener('click', () => setQuote(null));
 
     /** 오류 후 다시 묻기용: 마지막 질문 */
-    let lastAsk: { question: string; quote: { text: string; page: number } | null } | null = null;
+    let lastAsk: { docId: string; question: string; quote: { text: string; page: number } | null } | null = null;
     const retry = () => {
       if (!lastAsk || running) return;
+      // Claude Code 업데이트처럼 오래 걸린 뒤에 다른 논문을 보고 있으면, 앞 논문의 질문을 이 논문에 보내지 않는다
+      if (ctx.currentDoc()?.id !== lastAsk.docId) return void toast({ title: '질문을 다시 보내지 않았어요', text: '다른 논문으로 바꿔서요. 그 논문을 열고 다시 물어 주세요.', kind: 'warn' });
       input.value = lastAsk.question;
       setQuote(lastAsk.quote);
       void send();
@@ -151,6 +160,23 @@ export const askModule: RendererModule = {
       }
     };
 
+    /** 본문 읽기. 따로 연 사본을 읽으므로 다른 논문을 열어도 끊기지 않는다. 파일을 못 읽으면 화면에 떠 있는 것으로 */
+    const readText = async (docId: string) => {
+      const onScreen = viewer.pdf;
+      let pdf;
+      try {
+        pdf = await openPdfCopy(api, docId);
+      } catch (err) {
+        if (onScreen && viewer.pdf === onScreen && ctx.currentDoc()?.id === docId) return fullText(onScreen);
+        throw err;
+      }
+      try {
+        return await fullText(pdf);
+      } finally {
+        void pdf.destroy();
+      }
+    };
+
     const send = async () => {
       const doc = ctx.currentDoc();
       const question = input.value.trim();
@@ -161,20 +187,20 @@ export const askModule: RendererModule = {
       messages.push({ id: requestId, docId: doc.id, role: 'user', content: userContent, createdAt: new Date().toISOString() });
       const b = el('div', { class: 'msg assistant pending' });
       b.textContent = '논문을 읽는 중…';
-      running = { requestId, docId: doc.id, bubble: b, text: '' };
+      running = { requestId, docId: doc.id, fileName: doc.fileName, bubble: b, text: '' };
       const q = quote;
-      lastAsk = { question, quote: q };
+      lastAsk = { docId: doc.id, question, quote: q };
       input.value = '';
       setQuote(null);
       setRunning(true);
       render();
       try {
-        if (!textCache.has(doc.id)) textCache.set(doc.id, fullText(viewer.pdf));
+        if (!textCache.has(doc.id)) textCache.set(doc.id, readText(doc.id));
         const { text, truncatedAtPage } = await textCache.get(doc.id)!;
         await api.ask({ requestId, docId: doc.id, question, quote: q ?? undefined, paperText: text, truncatedAtPage });
       } catch (err) {
         textCache.delete(doc.id);
-        onEvent({ requestId, type: 'error', error: err instanceof Error ? err.message : String(err) });
+        onEvent({ requestId, type: 'error', error: reasonOf(err) });
       }
     };
 
@@ -190,7 +216,10 @@ export const askModule: RendererModule = {
       }
       running = null;
       setRunning(false);
-      if (ctx.currentDoc()?.id !== r.docId) return;
+      if (ctx.currentDoc()?.id !== r.docId) {
+        if (ev.type === 'error') toast({ title: '질문의 답을 받지 못했어요', text: `${r.fileName}: ${ev.error}`, kind: 'warn', timeout: 12000 });
+        return;
+      }
       if (ev.type === 'done') {
         void reload();
       } else {
@@ -290,6 +319,7 @@ export const askModule: RendererModule = {
     bus.on('document:closed', () => {
       messages = [];
       setQuote(null);
+      render();
     });
     void refreshSettings().then(render);
   },

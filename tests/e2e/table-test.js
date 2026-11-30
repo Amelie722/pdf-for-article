@@ -9,7 +9,7 @@ const initSqlJs = require(path.join(project, 'node_modules/sql.js'));
 const results = [];
 const check = (n, ok, d = '') => (results.push(ok), console.log(ok ? 'PASS' : 'FAIL', n, d));
 (async () => {
-  const app = await electron.launch({ executablePath: path.join(project, 'node_modules/electron/dist/electron.exe'), args: [project], env: { ...process.env, PAPER_READER_DATA_DIR: dataDir, PAPER_READER_FAKE_TRANSLATE: '1', PAPER_READER_FAKE_DROP: '1' } });
+  const app = await electron.launch({ executablePath: path.join(project, 'node_modules/electron/dist/electron.exe'), args: [process.env.PAPER_READER_APP_DIR || project], env: { ...process.env, PAPER_READER_DATA_DIR: dataDir, PAPER_READER_FAKE_TRANSLATE: '1', PAPER_READER_FAKE_DROP: '1' } });
   const win = await app.firstWindow();
   win.on('pageerror', (e) => console.log('[pageerror]', e.message));
   await win.waitForSelector('#lib-table', { state: 'attached' });
@@ -78,7 +78,7 @@ const check = (n, ok, d = '') => (results.push(ok), console.log(ok ? 'PASS' : 'F
   db.run('UPDATE translation_pages SET result = ? WHERE page = 1', [JSON.stringify(pr)]);
   fs.writeFileSync(path.join(dataDir, 'library.sqlite'), Buffer.from(db.export()));
 
-  const app2 = await electron.launch({ executablePath: path.join(project, 'node_modules/electron/dist/electron.exe'), args: [project], env: { ...process.env, PAPER_READER_DATA_DIR: dataDir, PAPER_READER_FAKE_TRANSLATE: '1' } });
+  const app2 = await electron.launch({ executablePath: path.join(project, 'node_modules/electron/dist/electron.exe'), args: [process.env.PAPER_READER_APP_DIR || project], env: { ...process.env, PAPER_READER_DATA_DIR: dataDir, PAPER_READER_FAKE_TRANSLATE: '1' } });
   const win2 = await app2.firstWindow();
   await win2.waitForSelector('#lib-table', { state: 'attached' });
   const until2 = async (fn, ms = 60000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await win2.evaluate(fn)) return true; await win2.waitForTimeout(200); } return false; };

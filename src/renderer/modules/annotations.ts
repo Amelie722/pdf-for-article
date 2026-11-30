@@ -242,9 +242,10 @@ export const annotationsModule: RendererModule = {
       return outRects.length ? { rects: mergeRects(outRects), text: hit.map((l) => (target === 'ko' ? l.koText : l.text)).join(' ') } : null;
     };
 
-    const create = async (color: string, note: string) => {
-      const doc = ctx.currentDoc();
-      if (!doc) return;
+    /** docId: 글자를 선택했을 때의 문서. 메모를 쓰는 사이에 다른 문서가 열려도 원래 문서에 남긴다 */
+    const create = async (color: string, note: string, docId = ctx.currentDoc()?.id) => {
+      if (!docId) return;
+      const same = ctx.currentDoc()?.id === docId;
       const sel = pending;
       const side = pendingSide;
       hideToolbar();
@@ -252,13 +253,13 @@ export const annotationsModule: RendererModule = {
       const made: Annotation[] = [];
       for (const s of sel) {
         const kind = note ? 'note' : 'highlight';
-        const pair = links.length ? counterpart(side, s.page.index, s.rects) : null;
+        const pair = same && links.length ? counterpart(side, s.page.index, s.rects) : null;
         const linkId = pair ? crypto.randomUUID() : null;
-        made.push(await api.addAnnotation({ docId: doc.id, page: s.page.index, kind, color, text: s.text, note, rects: s.rects, side, linkId }));
-        if (pair) made.push(await api.addAnnotation({ docId: doc.id, page: s.page.index, kind, color, text: pair.text, note, rects: pair.rects, side: other(side), linkId }));
+        made.push(await api.addAnnotation({ docId, page: s.page.index, kind, color, text: s.text, note, rects: s.rects, side, linkId }));
+        if (pair) made.push(await api.addAnnotation({ docId, page: s.page.index, kind, color, text: pair.text, note, rects: pair.rects, side: other(side), linkId }));
       }
-      pushUndo(createdStep(note ? '메모 추가' : '하이라이트 추가', made));
-      bus.emit('annotations:changed', { docId: doc.id });
+      if (ctx.currentDoc()?.id === docId) pushUndo(createdStep(note ? '메모 추가' : '하이라이트 추가', made));
+      bus.emit('annotations:changed', { docId });
     };
 
     toolbar.addEventListener('click', async (e) => {
@@ -276,12 +277,13 @@ export const annotationsModule: RendererModule = {
         const sel = pending;
         const side = pendingSide;
         const quote = sel.map((s) => s.text).join(' ');
+        const docId = ctx.currentDoc()?.id;
         hideToolbar();
         const note = await openNoteEditor({ quote, initial: '' });
         if (note !== null && note.trim()) {
           pending = sel;
           pendingSide = side;
-          await create(btn.dataset.action === 'note-only' ? NO_FILL : COLORS[0].value, note.trim());
+          await create(btn.dataset.action === 'note-only' ? NO_FILL : COLORS[0].value, note.trim(), docId);
         }
       }
     });
@@ -354,7 +356,7 @@ export const annotationsModule: RendererModule = {
       const rect = { x: Math.max(0, at.x - 0.01), y: Math.max(0, at.y - 0.012), w: 0.02, h: 0.024 };
       const base = { docId: doc.id, page: at.page.index, kind: 'note' as const, color: NO_FILL, text: '', note: note.trim(), rects: [rect] };
       // 번역본이 있으면 반대쪽 같은 자리에도 (쪽 배치가 같으므로)
-      const linkId = links.length ? crypto.randomUUID() : null;
+      const linkId = links.length && ctx.currentDoc()?.id === doc.id ? crypto.randomUUID() : null;
       const made = [await api.addAnnotation({ ...base, side: at.side, linkId })];
       if (linkId) made.push(await api.addAnnotation({ ...base, side: other(at.side), linkId }));
       pushUndo(createdStep('붙임 메모 추가', made));
@@ -458,7 +460,9 @@ export const annotationsModule: RendererModule = {
 
     const reload = async () => {
       const doc = ctx.currentDoc();
-      items = doc ? await api.listAnnotations(doc.id) : [];
+      const list = doc ? await api.listAnnotations(doc.id) : [];
+      if (ctx.currentDoc()?.id !== doc?.id) return; // 그사이 다른 문서로 바꿈
+      items = list;
       renderList();
       redraw();
     };

@@ -23,7 +23,7 @@ const check = (name, ok, detail = '') => {
 (async () => {
   const app = await electron.launch({
     executablePath: path.join(project, 'node_modules/electron/dist/electron.exe'),
-    args: [project],
+    args: [process.env.PAPER_READER_APP_DIR || project],
     env: { ...process.env, PAPER_READER_DATA_DIR: data },
   });
   app.process().stdout.on('data', (d) => process.stdout.write(`[main] ${d}`));
@@ -46,8 +46,8 @@ const check = (name, ok, detail = '') => {
 
   await app.evaluate(({ BrowserWindow }, p) => BrowserWindow.getAllWindows()[0].webContents.send('documents:open-path-event', p), pdfPath);
   await until(() => document.body.dataset.view === 'reader');
-  // 논문 확인 창이 뜨면 '나중에'
-  await win.waitForTimeout(3000);
+  // 논문 확인 창이 뜨면 '나중에' (인터넷 서지 찾기가 끝난 뒤에 뜨므로 시간을 정해 두지 않고 기다린다)
+  await win.waitForSelector('#paper-dialog[open]', { timeout: 40000 }).catch(() => undefined);
   if (await win.isVisible('#paper-dialog[open]')) await win.click('#paper-dialog button[value=later]');
 
   // ---- 번역 시작 → 용어집 ----
@@ -220,7 +220,7 @@ const check = (name, ok, detail = '') => {
   // ---- 앱을 다시 켜서 논문을 열면 번역본이 같이 나오는지 ----
   const app2 = await electron.launch({
     executablePath: path.join(project, 'node_modules/electron/dist/electron.exe'),
-    args: [project],
+    args: [process.env.PAPER_READER_APP_DIR || project],
     env: { ...process.env, PAPER_READER_DATA_DIR: data },
   });
   const w2 = await app2.firstWindow();

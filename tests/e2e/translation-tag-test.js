@@ -114,7 +114,7 @@ const launch = async () => {
   await t.until(() => !!document.querySelector('#translate-dialog [name=glossary]'));
   check('시작 전에 기존 예상(쪽·시간·사용량) 확인 창을 거침', /쪽 · 약 \d+분/.test(await win.textContent('#translate-dialog .tr-estimate')), await win.textContent('#translate-dialog .tr-estimate'));
   await t.home();
-  check('용어집만 만든 상태는 아직 "번역 안 됨"', (await t.tag(ids.en)) === '번역 안 됨', await t.tag(ids.en));
+  check('용어집만 만든 상태는 "용어집 확인 필요"', await t.tagIs(ids.en, /^용어집 확인 필요$/, 5000), await t.tag(ids.en));
 
   // ---- 번역 중 → 번역됨 (라이브러리에서 지켜보기) ----
   await t.clickTag(ids.en);

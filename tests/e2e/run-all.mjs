@@ -120,6 +120,10 @@ results.push(run('인쇄', 'print-test.js', [project, join(work, 'print')]));
 mkdirSync(join(work, 'trtag'), { recursive: true });
 results.push(run('번역 여부 표시', 'translation-tag-test.js', [project, join(work, 'trtag'), fixtures]));
 
+// 19) 논문을 바꿔도 번역·서지·질문이 섞이지 않는지
+mkdirSync(join(work, 'switch'), { recursive: true });
+results.push(run('논문을 바꿔도 섞이지 않기', 'doc-switch-test.js', [project, join(work, 'switch')]));
+
 console.log('\n=== 요약 ===');
 for (const r of results) console.log(`${r.ok ? '통과' : '실패'}  ${r.name}`);
 const failed = results.filter((r) => !r.ok).length;

@@ -1,10 +1,10 @@
 // 다운로드 폴더 지켜보기: 새 PDF가 다 내려받아지면 라이브러리에 넣고 화면·윈도우 알림으로 알려 준다.
 // "논문을 다운로드하면 바로 연결된다"는 이 앱의 첫 경험.
-import { Notification } from 'electron';
 import { existsSync, statSync, watch, type FSWatcher } from 'node:fs';
 import { readdir } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 import { Channels, type DownloadArrived } from '../../shared/types';
+import { notify } from '../notify';
 import { onSettingChanged, readSettings } from '../settings-store';
 import { openDocument } from './documents';
 import type { MainModule } from './types';
@@ -38,15 +38,13 @@ export const watchModule: MainModule = {
       const win = getWindow();
       win?.webContents.send(Channels.downloadArrivedEvent, ev);
       // 앱이 뒤에 있으면 윈도우 알림도 (누르면 앱을 앞으로 가져와 연다)
-      if (win && !win.isFocused() && Notification.isSupported()) {
-        const n = new Notification({ title: ev.duplicate ? '이미 라이브러리에 있는 문서예요' : '논문이 도착했어요', body: `${ev.fileName}\n눌러서 바로 읽기` });
-        n.on('click', () => {
+      if (win && !win.isFocused()) {
+        notify(ev.duplicate ? '이미 라이브러리에 있는 문서예요' : '논문이 도착했어요', `${ev.fileName}\n눌러서 바로 읽기`, () => {
           if (win.isMinimized()) win.restore();
           win.show();
           win.focus();
           win.webContents.send(Channels.openPathEvent, ev.path);
         });
-        n.show();
       }
     };
 

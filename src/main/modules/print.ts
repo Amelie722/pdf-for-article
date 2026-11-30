@@ -8,31 +8,14 @@
 import { app, BrowserWindow, type WebContentsPrintOptions } from 'electron';
 import { randomUUID } from 'node:crypto';
 import { existsSync, rmSync } from 'node:fs';
-import { copyFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { PrintInfo, PrintOptions, PrintResult, PrintSheet, PrintSide } from '../../shared/print';
 import { Channels } from '../../shared/types';
 import type { Db } from '../db';
+import { readPdf } from '../read-pdf';
 import { getDocument, relocateDocument } from './documents';
 import type { MainModule } from './types';
-
-const LOCKED = new Set(['EBUSY', 'EPERM', 'EACCES']);
-
-/** PDF 읽기. 없거나 잠겨 있으면 알기 쉬운 오류로 */
-async function readPdf(path: string): Promise<Uint8Array> {
-  for (let i = 0; ; i++) {
-    try {
-      const buf = await readFile(path);
-      return new Uint8Array(buf.buffer, buf.byteOffset, buf.byteLength);
-    } catch (err: any) {
-      if (err?.code === 'ENOENT') throw new Error(`PDF 파일을 찾을 수 없어요. 옮겼거나 지웠는지 확인해 주세요: ${path}`);
-      if (!LOCKED.has(err?.code)) throw new Error(`PDF 파일을 읽지 못했어요: ${path} (${err?.message ?? err})`);
-      // 백신 검사처럼 잠깐 잠긴 경우는 기다렸다 다시
-      if (i >= 3) throw new Error(`다른 프로그램이 이 PDF를 잠그고 있어 읽을 수 없어요. 그 프로그램에서 파일을 닫은 뒤 다시 인쇄해 주세요: ${path}`);
-      await new Promise((r) => setTimeout(r, 300 * (i + 1)));
-    }
-  }
-}
 
 interface TrRow {
   status: string;

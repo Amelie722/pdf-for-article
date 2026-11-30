@@ -17,7 +17,16 @@ function totalOf(db: Db, docId: string, size: number): number {
   return total;
 }
 
-/** 번역이 조금이라도 있는 문서들의 상태. 여기 없으면 번역 안 됨 */
+const STATE: Partial<Record<TranslationStatus, TranslationBrief['state']>> = {
+  glossary: 'glossary',
+  review: 'review',
+  translating: 'running',
+  rendering: 'running',
+  canceled: 'stopped',
+  error: 'failed',
+};
+
+/** 번역을 시작한 문서들의 상태. 여기 없으면 번역 안 됨 */
 export function listTranslations(db: Db): Map<string, TranslationBrief> {
   const out = new Map<string, TranslationBrief>();
   for (const r of db.all<{ doc_id: string; status: TranslationStatus; out_path: string; size: number; done: number }>(
@@ -25,11 +34,12 @@ export function listTranslations(db: Db): Map<string, TranslationBrief> {
             (SELECT COUNT(*) FROM translation_pages p WHERE p.doc_id = t.doc_id) AS done FROM translations t`,
   )) {
     if (r.status === 'done') {
-      out.set(r.doc_id, { state: r.out_path && existsSync(r.out_path) ? 'done' : 'missing', donePages: r.done, totalPages: r.done });
+      // 번역한 쪽이 하나도 없으면 '번역됨'이 아니다
+      if (r.done) out.set(r.doc_id, { state: r.out_path && existsSync(r.out_path) ? 'done' : 'missing', donePages: r.done, totalPages: r.done });
       continue;
     }
-    const running = r.status === 'translating' || r.status === 'rendering';
-    if (running || r.done) out.set(r.doc_id, { state: running ? 'running' : 'stopped', donePages: r.done, totalPages: totalOf(db, r.doc_id, r.size) });
+    const state = STATE[r.status];
+    if (state) out.set(r.doc_id, { state, donePages: r.done, totalPages: totalOf(db, r.doc_id, r.size) });
   }
   return out;
 }
@@ -45,4 +55,6 @@ export function resetInterrupted(db: Db): void {
   );
   // 용어집을 만들던 중이었고 번역한 쪽이 없으면 처음부터
   db.run("UPDATE translations SET status = 'none' WHERE status = 'glossary'");
+  // 번역한 쪽이 하나도 없는 '완료' 기록(분석하지 않은 논문에서 번역을 시작해 생길 수 있었다)은 완료가 아니다
+  db.run("UPDATE translations SET status = 'none' WHERE status = 'done' AND NOT EXISTS (SELECT 1 FROM translation_pages p WHERE p.doc_id = translations.doc_id)");
 }
