@@ -2,16 +2,16 @@
 // 새 기능을 넣을 때: shared/types.ts의 Api에 함수를, Channels에 같은 이름으로 채널을 넣으면 여기서 자동으로 연결된다.
 // (화면 → main 호출은 모두 ipcRenderer.invoke. 아래 EVENT·특수 함수만 직접 쓴다)
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import { AnalyzeRequest, Api, AskEvent, Channels, DownloadArrived } from '../shared/types';
+import { AnalyzeRequest, Api, AskEvent, Channels, ClaudeChanged, DownloadArrived, RendererTask } from '../shared/types';
 import type { TranslationFailure, TranslationInfo, TranslationJobs } from '../shared/translation';
 import type { CompareEvent } from '../shared/compare';
 import type { CollectionFolderEvent } from '../shared/folders';
 
 /** main이 보내는 알림 채널 (invoke가 아님) */
-const EVENT_CHANNELS = new Set<string>([Channels.openPathEvent, Channels.askEvent, Channels.translationEvent, Channels.downloadArrivedEvent, Channels.compareEvent, Channels.collectionFolderEvent, Channels.translationJobsEvent, Channels.translationFailureEvent, Channels.analyzeEvent, Channels.askQuitEvent]);
+const EVENT_CHANNELS = new Set<string>([Channels.openPathEvent, Channels.askEvent, Channels.translationEvent, Channels.downloadArrivedEvent, Channels.compareEvent, Channels.collectionFolderEvent, Channels.translationJobsEvent, Channels.translationFailureEvent, Channels.analyzeEvent, Channels.askQuitEvent, Channels.rendererTaskEvent, Channels.claudeChangedEvent]);
 
 /** invoke가 아닌 함수들 */
-type SpecialMethods = 'getPathForFile' | 'onOpenPath' | 'onAskEvent' | 'onTranslationEvent' | 'onDownloadArrived' | 'onCompareEvent' | 'onCollectionFolderEvent' | 'onTranslationJobs' | 'onTranslationFailure' | 'onAnalyzeRequest' | 'onAskQuit';
+type SpecialMethods = 'getPathForFile' | 'onOpenPath' | 'onAskEvent' | 'onTranslationEvent' | 'onDownloadArrived' | 'onCompareEvent' | 'onCollectionFolderEvent' | 'onTranslationJobs' | 'onTranslationFailure' | 'onAnalyzeRequest' | 'onAskQuit' | 'onRendererTask' | 'onClaudeChanged';
 
 // 컴파일할 때 확인: Api의 모든 호출 함수에 같은 이름의 채널이 있어야 한다 (빠지면 여기서 오류)
 const _everyMethodHasChannel: Record<Exclude<keyof Api, SpecialMethods>, string> = Channels;
@@ -49,6 +49,12 @@ const api = {
   },
   onAskQuit: (cb: () => void) => {
     ipcRenderer.on(Channels.askQuitEvent, () => cb());
+  },
+  onRendererTask: (cb: (t: { id: string; task: RendererTask }) => void) => {
+    ipcRenderer.on(Channels.rendererTaskEvent, (_e, t: { id: string; task: RendererTask }) => cb(t));
+  },
+  onClaudeChanged: (cb: (e: ClaudeChanged) => void) => {
+    ipcRenderer.on(Channels.claudeChangedEvent, (_e, ev: ClaudeChanged) => cb(ev));
   },
   onCollectionFolderEvent: (cb: (e: CollectionFolderEvent) => void) => {
     ipcRenderer.on(Channels.collectionFolderEvent, (_e, ev: CollectionFolderEvent) => cb(ev));

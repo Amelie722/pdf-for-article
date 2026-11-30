@@ -915,6 +915,21 @@ html[data-theme="dark"] .hl-ko-pop { background: var(--panel); color: var(--text
 html[data-theme="dark"] .hl-ko-pop .hl-ko-err { color: #ff8a80; }
 html[data-theme="dark"] :is(.preview .pv-ko, .card .ko-quote) { color: #a9c4f5; }
 
+/* Claude 연결 */
+#claude-confirm { width: min(500px, 90vw); }
+#claude-changes { width: min(600px, 92vw); }
+.cc-from { margin: 0 0 12px; padding: 8px 10px; border-radius: 8px; background: #fff4dc; color: #8a5a00; font-size: 12.5px; }
+.cc-msg { margin: 0; max-height: 45vh; overflow: auto; white-space: pre-wrap; line-height: 1.6; overflow-wrap: anywhere; }
+#claude-confirm button:disabled { opacity: .45; }
+.cc-list { list-style: none; margin: 0; padding: 0; max-height: 50vh; overflow: auto; }
+.cc-list li { display: flex; align-items: center; gap: 10px; padding: 9px 2px; border-top: 1px solid var(--line); }
+.cc-list li > div { flex: 1; min-width: 0; }
+.cc-list b { display: block; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.cc-list small { color: var(--muted); }
+.cc-list button, .cc-list .cc-no { flex: none; font-size: 12px; }
+.cc-list li.undone b { color: var(--muted); text-decoration: line-through; }
+html[data-theme="dark"] .cc-from { background: #3a3120; color: #f0c674; }
+
 /* 번역 작업 */
 .jobs-chip { flex: none; height: 26px; padding: 0 11px; border-radius: 13px; border: 1px solid var(--accent); background: var(--accent-soft); color: var(--accent-strong); font-size: 12px; font-weight: 600; white-space: nowrap; }
 .jobs-chip[hidden] { display: none; }

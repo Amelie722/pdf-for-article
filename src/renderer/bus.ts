@@ -10,6 +10,8 @@ export interface BusEvents {
   'annotations:changed': { docId: string };
   /** 다른 모듈(근거 팝업 등)이 주석을 만들었을 때 — 실행 취소 목록에 넣는다 */
   'annotations:created': { annotations: Annotation[]; label: string };
+  /** 지금 연 논문의 실행 취소 차례에 넣는다. undo·redo가 false를 돌려주면 하지 못한 것 (이유는 알린 뒤) */
+  'undo:push': { label: string; undo(): Promise<boolean>; redo(): Promise<boolean> };
   /** 원문에 새로 하이라이트함 (번역을 붙일 수 있게) */
   'highlight:made': { docId: string; annotations: Annotation[] };
   /** 실행 취소했던 것을 다시 만듦 (ID가 새로 생김) */

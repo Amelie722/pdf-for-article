@@ -143,6 +143,10 @@ results.push(run('번역 줄 세우기', 'translate-queue-test.js', [project, jo
 // 24) 창을 숨겨도 번역용 분석이 이어지는지 (Playwright 없이)
 results.push(run('창을 숨긴 채 분석', 'hidden-analysis-test.js', [project, join(work, 'hidden')]));
 
+// 25) Claude 연결 (MCP): 읽기, 쓰기·되돌리기, 앱에서 확인, 예상·상한, 통로, 저장 재시도
+mkdirSync(join(work, 'mcp'), { recursive: true });
+results.push(run('Claude 연결 (MCP)', 'mcp-test.js', [project, join(work, 'mcp'), fixtures]));
+
 console.log('\n=== 요약 ===');
 for (const r of results) console.log(`${r.ok ? '통과' : '실패'}  ${r.name}`);
 const failed = results.filter((r) => !r.ok).length;

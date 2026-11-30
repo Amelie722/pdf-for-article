@@ -36,6 +36,7 @@ export function readSettings(db: Db): AppSettings {
     textSize: (['small', 'large'].includes(getSetting(db, 'textSize')) ? getSetting(db, 'textSize') : 'normal') as TextSizePref,
     colorLabels: { ...Object.fromEntries(HIGHLIGHT_COLORS.map((c) => [c.color, c.label])), ...safeJson(getSetting(db, 'colorLabels')) },
     onboardingDone: getSetting(db, 'onboardingDone') === '1',
+    claudeLink: getSetting(db, 'claudeLink') === '1',
   };
 }
 

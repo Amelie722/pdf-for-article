@@ -1,5 +1,5 @@
 // 앱 시작점: 창 생성, 데이터베이스 열기, 기능 모듈 등록, "PDF로 열기" 처리.
-import { app, BrowserWindow, ipcMain, Menu, session, shell } from 'electron';
+import { app, BrowserWindow, ipcMain, Menu, session, shell, type IpcMainInvokeEvent } from 'electron';
 import { copyFileSync, cpSync, existsSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Channels } from '../shared/types';
@@ -118,6 +118,7 @@ function buildMenu(): void {
           { label: '서지 정보·논문 모드', accelerator: 'CmdOrCtrl+I', click: send('paper-info') },
           { label: 'Claude에게 질문', accelerator: 'CmdOrCtrl+K', click: send('ask') },
           { label: '논문 전체 번역', accelerator: 'CmdOrCtrl+T', click: send('translate') },
+          { label: 'Claude가 한 변경', click: send('claude-changes') },
           { type: 'separator' },
           { label: '개발자 도구', role: 'toggleDevTools' },
         ],
@@ -152,10 +153,19 @@ async function start(): Promise<void> {
   lockDown();
   db = await Db.open(join(app.getPath('userData'), 'library.sqlite'));
 
+  const handlers = new Map<string, (event: IpcMainInvokeEvent, ...args: any[]) => unknown>();
   const ctx: ModuleContext = {
     db,
     getWindow: () => win,
-    handle: (channel, fn) => ipcMain.handle(channel, fn),
+    handle: (channel, fn) => {
+      handlers.set(channel, fn);
+      ipcMain.handle(channel, fn);
+    },
+    call: (channel, ...args) => {
+      const fn = handlers.get(channel);
+      if (!fn) throw new Error(`등록되지 않은 기능: ${channel}`);
+      return fn({} as IpcMainInvokeEvent, ...args);
+    },
   };
   for (const m of modules) await m.setup(ctx);
 

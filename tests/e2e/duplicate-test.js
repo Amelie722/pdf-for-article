@@ -23,7 +23,7 @@ fs.copyFileSync(path.join(fixtures, 'dense.pdf'), z);
 (async () => {
   const app = await electron.launch({
     executablePath: path.join(project, 'node_modules/electron/dist/electron.exe'),
-    args: [project],
+    args: [process.env.PAPER_READER_APP_DIR || project],
     env: { ...process.env, PAPER_READER_DATA_DIR: path.join(work, 'data'), PAPER_READER_HIDDEN_WINDOW: '1', PAPER_READER_FAKE_CLAUDE: '1' },
   });
   const win = await app.firstWindow();
@@ -110,9 +110,10 @@ fs.copyFileSync(path.join(fixtures, 'dense.pdf'), z);
   await win.waitForSelector('#lib-tree [data-node=dups]');
   await win.click('#lib-tree [data-node=dups]');
   check('라이브러리 "중복 의심" 보기에 두 항목', (await win.locator('#lib-table tbody tr[data-id]').count()) === 2 && /중복 의심/.test(await win.textContent('#lib-table tbody')));
-  await win.click(`#lib-table tr[data-id="${xId}"]`);
-  await win.click(`#lib-table tr[data-id="${zId}"]`, { modifiers: ['Control'] });
-  await win.locator(`#lib-table tr[data-id="${zId}"]`).click({ button: 'right' });
+  // 줄 한가운데에는 번역 표시 버튼이 있어 누르면 논문이 열린다 → 제목을 누른다
+  await win.click(`#lib-table tr[data-id="${xId}"] .title`);
+  await win.click(`#lib-table tr[data-id="${zId}"] .title`, { modifiers: ['Control'] });
+  await win.locator(`#lib-table tr[data-id="${zId}"] .title`).click({ button: 'right' });
   await win.click('#ctx-menu [data-menu=not-dup]');
   await win.waitForTimeout(500);
   check('"다른 논문임"으로 표시하면 중복 의심에서 빠짐', (await win.evaluate(() => window.api.duplicateGroups())).length === 0 && !(await win.isVisible('#lib-tree [data-node=dups]')));

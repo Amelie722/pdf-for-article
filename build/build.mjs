@@ -43,6 +43,16 @@ await build({
   external: ['electron'],
 });
 
+// MCP 서버 (Claude가 켜는 별도 프로그램. Electron 없이 Node로 돈다)
+await build({
+  ...common,
+  entryPoints: [join(root, 'src/mcp/server.ts')],
+  outfile: join(dist, 'mcp/server.js'),
+  platform: 'node',
+  format: 'cjs',
+  define: { APP_VERSION: JSON.stringify(require('../package.json').version) },
+});
+
 await build({
   ...common,
   entryPoints: [join(root, 'src/renderer/app.ts')],
@@ -61,3 +71,4 @@ cpSync(join(pdfjsDir, 'cmaps'), join(dist, 'renderer/cmaps'), { recursive: true 
 cpSync(join(pdfjsDir, 'standard_fonts'), join(dist, 'renderer/standard_fonts'), { recursive: true });
 const sqlDir = dirname(require.resolve('sql.js/package.json'));
 cpSync(join(sqlDir, 'dist/sql-wasm.wasm'), join(dist, 'main/sql-wasm.wasm'));
+cpSync(join(sqlDir, 'dist/sql-wasm.wasm'), join(dist, 'mcp/sql-wasm.wasm'));

@@ -259,13 +259,15 @@ export interface AppSettings {
   colorLabels: Record<string, string>;
   /** 첫 실행 안내를 닫았는지 */
   onboardingDone: boolean;
+  /** Claude(MCP)가 이 앱에 일을 부탁할 수 있는지 (기본 꺼짐) */
+  claudeLink: boolean;
 }
 
 export type ThemePref = 'system' | 'light' | 'dark';
 export type TextSizePref = 'small' | 'normal' | 'large';
 
 /** 바꿀 수 있는 화면·편의 설정 (값은 문자열로 저장) */
-export type PrefKey = 'highlightTranslate' | 'watchEnabled' | 'theme' | 'textSize' | 'colorLabels' | 'onboardingDone';
+export type PrefKey = 'highlightTranslate' | 'watchEnabled' | 'theme' | 'textSize' | 'colorLabels' | 'onboardingDone' | 'claudeLink';
 
 /** 하이라이트 색과 기본 뜻 */
 export const HIGHLIGHT_COLORS: Array<{ color: string; label: string }> = [
@@ -283,6 +285,39 @@ export interface DownloadArrived {
   fileName: string;
   /** 내용이 같은 문서가 이미 라이브러리에 있었음 (새로 넣지 않음) */
   duplicate?: boolean;
+}
+
+// ---- Claude 연결 (MCP) ----
+
+/** Claude가 한 변경 하나 */
+export interface ClaudeChange {
+  id: string;
+  at: string;
+  summary: string;
+  docIds: string[];
+  /** 되돌릴 수 있는지 (번역 시작·파일 이름 바꾸기 등은 기록만 한다) */
+  undoable: boolean;
+  undone: boolean;
+}
+
+/** Claude가 바꾸거나(change) 그것을 되돌려서(null) 이 문서들이 바뀜 */
+export interface ClaudeChanged {
+  change: ClaudeChange | null;
+  docIds: string[];
+}
+
+/** main이 화면에 부탁하는 일 */
+export type RendererTask =
+  | { kind: 'open'; docId: string; path: string; page: number | null }
+  | { kind: 'locate'; docId: string; page: number; quote: string; occurrence: number | null }
+  | { kind: 'confirm'; title: string; message: string; ok: string; expiresMs: number }
+  | { kind: 'link-folder'; collectionId: string | null }
+  | { kind: 'markdown'; docIds: string[] };
+
+export interface RendererTaskResult {
+  id: string;
+  value?: unknown;
+  error?: string;
 }
 
 // ---- Claude 질문 ----
@@ -551,6 +586,14 @@ export interface Api {
   /** 번역 중에 앱을 끄려고 함 → 물어보고 confirmQuit */
   onAskQuit(cb: () => void): void;
   confirmQuit(): Promise<void>;
+  onRendererTask(cb: (t: { id: string; task: RendererTask }) => void): void;
+  rendererTaskDone(r: RendererTaskResult): Promise<void>;
+  /** 화면이 Claude의 부탁을 받을 준비가 됨 */
+  claudeLinkReady(): Promise<void>;
+  onClaudeChanged(cb: (e: ClaudeChanged) => void): void;
+  claudeChanges(): Promise<ClaudeChange[]>;
+  /** 되돌리거나(redo=false) 다시 한다. 할 수 없으면 이유, 했으면 '' */
+  revertClaudeChange(id: string, redo: boolean): Promise<string>;
   openTranslation(docId: string): Promise<OpenedTranslation | null>;
   /** 번역 기록·번역본 삭제 */
   deleteTranslation(docId: string): Promise<void>;
@@ -670,6 +713,12 @@ export const Channels = {
   reportAnalysis: 'translate:analysis-report',
   askQuitEvent: 'app:ask-quit-event',
   confirmQuit: 'app:confirm-quit',
+  rendererTaskEvent: 'claude-link:task-event',
+  rendererTaskDone: 'claude-link:task-done',
+  claudeLinkReady: 'claude-link:ready',
+  claudeChangedEvent: 'claude-link:changed-event',
+  claudeChanges: 'claude-link:changes',
+  revertClaudeChange: 'claude-link:revert',
   startTranslation: 'translate:start',
   cancelTranslation: 'translate:cancel',
   focusTranslation: 'translate:focus',

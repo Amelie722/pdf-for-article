@@ -94,6 +94,9 @@ export const settingsModule: RendererModule = {
     wheelBox.addEventListener('change', () => localStorage.setItem('reader.wheelZoom', wheelBox.checked ? '1' : '0'));
     const hlBox = dlg.querySelector<HTMLInputElement>('[name=highlightTranslate]')!;
     hlBox.addEventListener('change', () => run(() => api.setPreference('highlightTranslate', hlBox.checked ? '1' : '0')));
+    const linkBox = dlg.querySelector<HTMLInputElement>('[name=claudeLink]')!;
+    linkBox.addEventListener('change', () => run(() => api.setPreference('claudeLink', linkBox.checked ? '1' : '0')));
+    dlg.querySelector('[data-act=claude-changes]')!.addEventListener('click', () => window.dispatchEvent(new CustomEvent('app:command', { detail: 'claude-changes' })));
     const fieldInput = dlg.querySelector<HTMLInputElement>('[name=myField]')!;
     dlg.querySelector('[data-act=save-field]')!.addEventListener('click', () => run(() => api.setMyField(fieldInput.value)));
 
@@ -155,6 +158,7 @@ export const settingsModule: RendererModule = {
       showSummary(s);
       watchBox.checked = s.watchEnabled;
       hlBox.checked = s.highlightTranslate;
+      linkBox.checked = s.claudeLink;
       watchPathEl.textContent = s.watchFolder;
       dlg.querySelectorAll<HTMLElement>('.seg').forEach((seg) => {
         const v = (s as unknown as Record<string, string>)[seg.dataset.pref!];

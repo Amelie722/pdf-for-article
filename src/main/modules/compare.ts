@@ -84,6 +84,9 @@ export function paperBody(md: string): { text: string; tablePages: Set<number>; 
   return { text: t, tablePages, truncated };
 }
 
+/** 지금 묻고 있는 표 */
+export const running = new Map<string, { cancel: boolean; completer: Completer | null }>();
+
 export const compareModule: MainModule = {
   id: 'compare',
   setup({ db, handle, getWindow }) {
@@ -205,7 +208,6 @@ export const compareModule: MainModule = {
     });
 
     // ---- 실행: 칸마다 따로, 차례로 ----
-    const running = new Map<string, { cancel: boolean; completer: Completer | null }>();
     const emit = (e: CompareEvent) => getWindow()?.webContents.send(Channels.compareEvent, e);
 
     handle(Channels.compareRun, async (_e, sessionId: string, only?: Array<{ questionId: string; docId: string }>) => {

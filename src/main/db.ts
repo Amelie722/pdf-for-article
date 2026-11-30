@@ -228,7 +228,22 @@ const MIGRATIONS: string[] = [
      options TEXT NOT NULL DEFAULT '{}',
      created_at TEXT NOT NULL
    );`,
+  // v18: "Claude가 한 변경" 기록 (바꾸기 전과 뒤의 값. 되돌리기용)
+  `CREATE TABLE claude_changes (
+     seq INTEGER PRIMARY KEY,
+     id TEXT NOT NULL UNIQUE,
+     at TEXT NOT NULL,
+     summary TEXT NOT NULL,
+     doc_ids TEXT NOT NULL DEFAULT '[]',
+     diffs TEXT NOT NULL DEFAULT '[]',
+     undone INTEGER NOT NULL DEFAULT 0
+   );`,
 ];
+
+/** 다른 프로그램이 라이브러리 파일을 읽는 동안에는 Windows가 바꿔치기를 막는다. 잠깐이므로 다시 하면 된다 */
+const isLocked = (err: unknown) => ['EPERM', 'EBUSY', 'EACCES'].includes((err as NodeJS.ErrnoException).code ?? '');
+/** 다시 해 보기까지 기다리는 시간 (모두 합쳐 3초쯤) */
+const RETRY_MS = [10, 20, 40, 80, 160, 300, 400, 500, 700, 800];
 
 export class Db {
   private saveTimer: NodeJS.Timeout | null = null;
@@ -276,9 +291,17 @@ export class Db {
     this.scheduleSave();
   }
 
-  private scheduleSave(): void {
+  private scheduleSave(ms = 300): void {
     if (this.saveTimer) clearTimeout(this.saveTimer);
-    this.saveTimer = setTimeout(() => void this.saveAsync(), 300);
+    this.saveTimer = setTimeout(() => void this.saveAsync(), ms);
+  }
+
+  /** 지금까지 바꾼 것을 파일에 다 쓸 때까지 기다린다 (실패하면 뒤에서 다시 하므로 끝없이 기다리지 않는다) */
+  async flush(): Promise<void> {
+    for (let i = 0; i < 5 && (this.saveTimer || this.saving); i++) {
+      if (this.saving) await this.saving.catch(() => undefined);
+      else await this.saveAsync();
+    }
   }
 
   private saving: Promise<void> | null = null;
@@ -287,6 +310,7 @@ export class Db {
 
   /** 평소 저장: 파일 쓰기를 기다리지 않아 앱이 멈추지 않는다 (임시 파일에 쓰고 바꿔치기) */
   private async saveAsync(): Promise<void> {
+    if (this.saveTimer) clearTimeout(this.saveTimer);
     this.saveTimer = null;
     if (this.saving) {
       this.dirtyWhileSaving = true;
@@ -298,14 +322,23 @@ export class Db {
     this.saving = (async () => {
       await mkdir(dirname(this.file), { recursive: true });
       await writeFile(tmp, data);
-      // 그사이 종료 저장(saveNow)이 더 새 내용을 썼으면 덮어쓰지 않는다
-      if (version !== this.saveVersion) return;
-      await rename(tmp, this.file);
+      for (let i = 0; ; i++) {
+        // 그사이 종료 저장(saveNow)이 더 새 내용을 썼으면 덮어쓰지 않는다
+        if (version !== this.saveVersion) return;
+        try {
+          return await rename(tmp, this.file);
+        } catch (err) {
+          if (!isLocked(err) || i >= RETRY_MS.length) throw err;
+          await new Promise((r) => setTimeout(r, RETRY_MS[i]));
+        }
+      }
     })();
     try {
       await this.saving;
     } catch (err) {
-      console.error('[db] 저장 실패', err);
+      // 다음에 무언가 바꿀 때까지 저장되지 않은 채로 두지 않는다
+      console.error('[db] 저장 실패. 잠시 뒤 다시 합니다', err);
+      if (version === this.saveVersion) this.scheduleSave(5000);
     } finally {
       this.saving = null;
     }
@@ -335,6 +368,14 @@ export class Db {
     mkdirSync(dirname(this.file), { recursive: true });
     const tmp = this.file + '.tmp';
     writeFileSync(tmp, this.exportBytes());
-    renameSync(tmp, this.file);
+    for (let i = 0; ; i++) {
+      try {
+        return renameSync(tmp, this.file);
+      } catch (err) {
+        if (!isLocked(err) || i >= RETRY_MS.length) throw err;
+        // 앱을 끄는 중에도 쓰이므로 여기서는 멈춰서 기다린다
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, RETRY_MS[i]);
+      }
+    }
   }
 }

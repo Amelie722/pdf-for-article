@@ -108,8 +108,9 @@ export const annotationsModule: RendererModule = {
     // ---- 실행 취소 / 다시 실행 (Ctrl+Z / Ctrl+Y) ----
     interface UndoStep {
       label: string;
-      undo(): Promise<void>;
-      redo(): Promise<void>;
+      /** false: 하지 못함 (이유는 이미 알렸음) */
+      undo(): Promise<void | boolean>;
+      redo(): Promise<void | boolean>;
     }
     const undoStack: UndoStep[] = [];
     const redoStack: UndoStep[] = [];
@@ -169,7 +170,7 @@ export const annotationsModule: RendererModule = {
       const to = redo ? undoStack : redoStack;
       const step = from.pop();
       if (!step) return toast(redo ? '다시 실행할 작업이 없습니다' : '실행 취소할 작업이 없습니다');
-      await (redo ? step.redo() : step.undo());
+      if ((await (redo ? step.redo() : step.undo())) === false) return;
       to.push(step);
       toast(`${redo ? '다시 실행' : '실행 취소'}: ${step.label}`);
       const doc = ctx.currentDoc();
@@ -195,6 +196,7 @@ export const annotationsModule: RendererModule = {
       if (cmd === 'redo') void runUndo(true);
     });
     bus.on('annotations:created', ({ annotations, label }) => pushUndo(createdStep(label, annotations)));
+    bus.on('undo:push', pushUndo);
 
     // ---- 선택 도구막대 ----
     // 색마다 뜻(핵심·방법·인용할 것·의문 등)을 함께 보여 준다. 뜻은 설정에서 바꿀 수 있다.
