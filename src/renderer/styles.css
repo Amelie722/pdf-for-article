@@ -273,7 +273,9 @@ dialog menu { display: flex; justify-content: flex-end; gap: 6px; padding: 0; ma
 .ctx-menu li.sep { padding: 0; margin: 4px 0; border-top: 1px solid var(--line); cursor: default; }
 .ctx-menu li.sep:hover, .ctx-menu li.disabled:hover { background: none; }
 .ctx-menu li.disabled { color: var(--muted); cursor: default; }
-.ctx-menu .submenu { display: none; position: absolute; left: 100%; top: -4px; max-height: 60vh; overflow: auto; }
+/* 위치와 최대 높이는 library.ts의 placeMenu가 창 크기에 맞춰 정한다 */
+.ctx-menu .submenu { display: none; position: absolute; left: 100%; top: -4px; max-width: 340px; box-sizing: border-box; overflow: hidden auto; }
+.ctx-menu .submenu li { overflow: hidden; text-overflow: ellipsis; }
 .ctx-menu.flip .submenu { left: auto; right: 100%; }
 .ctx-menu li.has-sub:hover > .submenu { display: block; }
 .ctx-menu .chk { display: inline-block; width: 20px; }

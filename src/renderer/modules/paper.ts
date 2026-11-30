@@ -168,6 +168,8 @@ export const paperModule: RendererModule = {
         collList = colls;
         memberOf.add(c.id);
         renderColls();
+        // 새 컬렉션은 맨 끝에 놓여 스크롤 아래에 숨을 수 있다
+        chipsEl.querySelector(`[data-cid="${CSS.escape(c.id)}"]`)?.scrollIntoView({ block: 'nearest' });
       }
       bus.emit('library:changed', undefined);
     };

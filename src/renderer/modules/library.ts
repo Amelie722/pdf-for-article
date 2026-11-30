@@ -267,10 +267,12 @@ export const libraryModule: RendererModule = {
       renderTree();
       if (node === c.id) renderFolderBar();
     });
+    /** 새로 만든 컬렉션은 목록 맨 끝에 놓이므로, 컬렉션이 많아도 바로 보이게 스크롤한다 */
+    const revealNode = (id: string) => treeEl.querySelector(`[data-node="${CSS.escape(id)}"]`)?.scrollIntoView({ block: 'nearest' });
     bus.on('library:select', ({ collectionId }) => {
       node = collectionId;
       selected.clear();
-      void reload();
+      void reload().then(() => revealNode(collectionId));
     });
 
     // ---- 목록·카드 ----
@@ -720,6 +722,39 @@ export const libraryModule: RendererModule = {
 
     // ---- 우클릭 메뉴 ----
     const hideMenu = () => (menu.hidden = true);
+    /**
+     * 메뉴와 하위 메뉴를 실제 크기를 재서 창 안에 놓는다. 하위 메뉴가 길면 위로 올리고, 창보다 길 때만 스크롤한다.
+     * (예전에는 하위 메뉴가 창 아래로 잘리는데도 스크롤이 생기지 않아, 맨 끝에 놓이는 새 컬렉션을 고를 수 없었다)
+     */
+    const placeMenu = (x: number, y: number) => {
+      const pad = 8;
+      const { innerWidth: w, innerHeight: h } = window;
+      menu.hidden = false;
+      // 글자 크기 설정은 메뉴를 확대·축소(zoom)한다: 잰 값은 화면 기준, style에 넣는 값은 확대하기 전 기준
+      const zoom = (menu as HTMLElement & { currentCSSZoom?: number }).currentCSSZoom ?? 1;
+      const box = menu.getBoundingClientRect();
+      menu.style.left = `${Math.max(pad, Math.min(x, w - box.width - pad)) / zoom}px`;
+      menu.style.top = `${Math.max(pad, Math.min(y, h - box.height - pad)) / zoom}px`;
+      const sub = menu.querySelector<HTMLElement>('.submenu');
+      if (!sub) return;
+      const maxHeight = `max-height:${(h - pad * 2) / zoom}px`;
+      sub.style.cssText = `display:block;visibility:hidden;${maxHeight}`; // 재는 동안만 펼친다
+      const item = sub.parentElement!.getBoundingClientRect();
+      const size = sub.getBoundingClientRect();
+      menu.classList.toggle('flip', item.right + size.width + pad > w && item.left - size.width >= pad);
+      const top = Math.max(pad, Math.min(item.top - 4, h - size.height - pad));
+      sub.style.cssText = `top:${(top - item.top) / zoom}px;${maxHeight}`;
+    };
+    /** 컬렉션에 들어 있는지 표시. 메뉴를 다시 만들지 않고 이것만 고쳐, 누른 뒤에도 스크롤한 자리가 그대로다 */
+    const markMenu = () => {
+      const sel = items.filter((i) => selected.has(i.doc.id));
+      for (const li of menu.querySelectorAll<HTMLElement>('[data-menu=toggle]')) {
+        const n = sel.filter((i) => i.collectionIds.includes(li.dataset.collId!)).length;
+        const all = n > 0 && n === sel.length;
+        li.dataset.in = all ? '1' : '0';
+        li.querySelector('.chk')!.textContent = all ? '☑' : n ? '▣' : '☐';
+      }
+    };
     const showMenu = (x: number, y: number) => {
       const ids = [...selected];
       const sel = items.filter((i) => ids.includes(i.doc.id));
@@ -730,12 +765,10 @@ export const libraryModule: RendererModule = {
       walk(null);
       const collItems = ordered
         .map((c) => {
-          const inAll = sel.every((i) => i.collectionIds.includes(c.id));
-          const inSome = !inAll && sel.some((i) => i.collectionIds.includes(c.id));
           if (c.folder)
             return `<li class="disabled" style="padding-left:${10 + depth(c) * 14}px" title="${escapeHtml(FOLDER_ADD_BLOCKED)}"><span class="chk">📂</span>${escapeHtml(c.name)} (PC 폴더)</li>`;
-          return `<li data-menu="toggle" data-coll-id="${c.id}" data-in="${inAll ? 1 : 0}" style="padding-left:${10 + depth(c) * 14}px">
-            <span class="chk">${inAll ? '☑' : inSome ? '▣' : '☐'}</span>${escapeHtml(c.name)}</li>`;
+          return `<li data-menu="toggle" data-coll-id="${c.id}" style="padding-left:${10 + depth(c) * 14}px">
+            <span class="chk"></span>${escapeHtml(c.name)}</li>`;
         })
         .join('');
       menu.innerHTML = `
@@ -756,11 +789,8 @@ export const libraryModule: RendererModule = {
         <li data-menu="compare">💬 선택한 논문에 질문${ids.length > 1 ? ` (${ids.length})` : ''}…</li>
         <li class="sep"></li>
         <li data-menu="delete" class="danger">🗑 라이브러리에서 삭제${ids.length > 1 ? ` (${ids.length}개)` : ''}…</li>`;
-      menu.hidden = false;
-      const { innerWidth: w, innerHeight: h } = window;
-      menu.style.left = `${Math.min(x, w - menu.offsetWidth - 8)}px`;
-      menu.style.top = `${Math.min(y, h - menu.offsetHeight - 8)}px`;
-      menu.classList.toggle('flip', x + menu.offsetWidth + 240 > w);
+      markMenu();
+      placeMenu(x, y);
     };
     document.addEventListener('mousedown', (e) => {
       if (!menu.hidden && !menu.contains(e.target as Node)) hideMenu();
@@ -775,9 +805,8 @@ export const libraryModule: RendererModule = {
         const cid = li.dataset.collId!;
         if (li.dataset.in === '1') await api.removeFromCollection(cid, ids);
         else await api.addToCollection(cid, ids);
-        const rect = menu.getBoundingClientRect();
         await reload();
-        showMenu(rect.left, rect.top);
+        markMenu();
         return;
       }
       hideMenu();
@@ -799,6 +828,7 @@ export const libraryModule: RendererModule = {
         const c = await api.createCollection(name, null);
         await api.addToCollection(c.id, ids);
         await reload();
+        revealNode(c.id);
       } else if (act === 'print') {
         bus.emit('print:open', { docId: ids[0] });
       } else if (act === 'reveal') {
@@ -847,6 +877,7 @@ export const libraryModule: RendererModule = {
       const c = await api.createCollection(name, parentId);
       node = c.id;
       await reload();
+      revealNode(c.id);
     };
     const renameCollection = async (id: string) => {
       const c = collections.find((x) => x.id === id);
@@ -893,9 +924,7 @@ export const libraryModule: RendererModule = {
         li('sub', '하위 컬렉션 추가…') +
         li('rename', '이름 변경…') +
         li('delete', '컬렉션 삭제…', 'danger');
-      menu.hidden = false;
-      menu.style.left = `${Math.min(e.clientX, window.innerWidth - menu.offsetWidth - 8)}px`;
-      menu.style.top = `${Math.min(e.clientY, window.innerHeight - menu.offsetHeight - 8)}px`;
+      placeMenu(e.clientX, e.clientY);
     });
     menu.addEventListener('click', (e) => {
       const li = (e.target as HTMLElement).closest<HTMLElement>('[data-cm]');
