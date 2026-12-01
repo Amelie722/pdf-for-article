@@ -15,7 +15,14 @@ export interface PageView {
   baseHeight: number;
   renderedScale: number | null;
   renderTask: RenderTask | null;
+  /** 글자 층은 배율과 무관(CSS 변수로 늘어남)이라 한 번만 만든다 */
+  textBuilt?: boolean;
+  /** 글자 층이 다 만들어지면: PDF 글자 조각(getTextContent의 items)과 같은 순서의 요소들 (본문 찾기가 정확한 자리를 구하는 데 씀) */
+  textDivs?: HTMLElement[];
 }
+
+/** 쪽 하나의 그림 크기 상한. 크게 확대해도 이 이상은 그리지 않는다 (느려짐·메모리 방지) */
+const MAX_CANVAS_PIXELS = 8_000_000;
 
 export class PdfViewer {
   pdf: PDFDocumentProxy | null = null;
@@ -25,7 +32,11 @@ export class PdfViewer {
   private visible = new Set<number>();
   private pageListeners: ((page: PageView) => void)[] = [];
 
-  constructor(readonly container: HTMLElement) {
+  /**
+   * textFont: 글자 층(선택용 투명 글자)에 쓸 글꼴. 번역본은 맑은 고딕으로 그렸으므로 같은 글꼴로 재야
+   * 드래그한 자리와 하이라이트 자리가 정확히 맞는다 (기본 sans-serif로 재면 한글·영문 폭 비율이 달라 어긋남).
+   */
+  constructor(readonly container: HTMLElement, private readonly textFont?: string) {
     this.observer = new IntersectionObserver(
       (entries) => {
         for (const e of entries) {
@@ -44,21 +55,33 @@ export class PdfViewer {
     this.pageListeners.push(fn);
   }
 
-  async load(data: Uint8Array): Promise<PDFDocumentProxy> {
-    await this.close();
+  private textListeners: ((page: PageView) => void)[] = [];
+  /** 쪽의 글자 층이 만들어질 때마다 호출 */
+  onTextLayer(fn: (page: PageView) => void): void {
+    this.textListeners.push(fn);
+  }
+
+  /** keepScroll: 같은 문서를 새로 고칠 때 보던 위치 유지 (번역본 갱신용) */
+  async load(data: Uint8Array, keepScroll = false): Promise<PDFDocumentProxy> {
+    // 새 문서를 먼저 읽고 쪽 크기를 구한 뒤에 기존 화면을 바꾼다 (번역본을 다시 불러올 때 깜빡임을 줄임)
     const pdf = await pdfjsLib.getDocument({
       data,
       cMapUrl: './cmaps/',
       cMapPacked: true,
       standardFontDataUrl: './standard_fonts/',
     }).promise;
+    // 쪽 크기를 한꺼번에 읽는다 (쪽이 많은 문서도 빨리 열리게)
+    const sizes = await Promise.all(
+      Array.from({ length: pdf.numPages }, async (_, k): Promise<[number, number]> => {
+        const vp = (await pdf.getPage(k + 1)).getViewport({ scale: 1 });
+        return [vp.width, vp.height];
+      }),
+    );
+    const keepTop = this.container.scrollTop;
+    await this.close();
     this.pdf = pdf;
-    for (let i = 1; i <= pdf.numPages; i++) {
-      const page = await pdf.getPage(i);
-      const vp = page.getViewport({ scale: 1 });
-      this.pages.push(this.createPage(i, vp.width, vp.height));
-    }
-    this.container.scrollTop = 0;
+    sizes.forEach(([w, h], k) => this.pages.push(this.createPage(k + 1, w, h)));
+    this.container.scrollTop = keepScroll ? keepTop : 0;
     return pdf;
   }
 
@@ -68,8 +91,10 @@ export class PdfViewer {
     for (const p of this.pages) p.renderTask?.cancel();
     this.pages = [];
     this.container.innerHTML = '';
-    if (this.pdf) await this.pdf.destroy();
+    // 먼저 비워 둔다: 닫는 사이에 새 문서를 열어도 새 문서를 지우지 않게
+    const pdf = this.pdf;
     this.pdf = null;
+    if (pdf) await pdf.destroy();
   }
 
   private createPage(index: number, w: number, h: number): PageView {
@@ -109,10 +134,33 @@ export class PdfViewer {
     p.div.style.setProperty('--scale-factor', String(this.scale));
   }
 
+  private queue: PageView[] = [];
+  private working = false;
+
+  /** 보이는 쪽을 화면 가운데에 가까운 것부터 하나씩 그린다 (동시에 여러 장 그리면 서로 느려짐) */
   private renderVisible(): void {
-    for (const idx of this.visible) {
-      const p = this.pages[idx - 1];
-      if (p && p.renderedScale !== this.scale) void this.renderPage(p);
+    if (this.zooming) return;
+    const c = this.container;
+    const mid = c.scrollTop + c.clientHeight / 2;
+    const dist = (p: PageView) => Math.abs(p.div.offsetTop + p.div.offsetHeight / 2 - mid);
+    this.queue = [...this.visible]
+      .map((i) => this.pages[i - 1])
+      .filter((p) => p && p.renderedScale !== this.scale)
+      .sort((a, b) => dist(a) - dist(b));
+    void this.pump();
+  }
+
+  private async pump(): Promise<void> {
+    if (this.working) return;
+    this.working = true;
+    try {
+      while (this.queue.length && !this.zooming) {
+        const p = this.queue.shift()!;
+        if (p.renderedScale === this.scale || !this.pages.includes(p)) continue;
+        await this.renderPage(p).catch((err) => console.error('[viewer] 그리기 실패', err));
+      }
+    } finally {
+      this.working = false;
     }
   }
 
@@ -123,12 +171,14 @@ export class PdfViewer {
     p.renderedScale = scale;
     const page: PDFPageProxy = await this.pdf.getPage(p.index);
     const vp = page.getViewport({ scale });
-    const dpr = window.devicePixelRatio || 1;
+    // 화면 배율(dpr)만큼 선명하게 그리되, 너무 크면 상한에 맞춰 줄인다
+    const dpr0 = window.devicePixelRatio || 1;
+    const dpr = Math.min(dpr0, Math.sqrt(MAX_CANVAS_PIXELS / (vp.width * vp.height)));
     const canvas = document.createElement('canvas');
     canvas.width = Math.floor(vp.width * dpr);
     canvas.height = Math.floor(vp.height * dpr);
-    canvas.style.width = `${Math.floor(vp.width)}px`;
-    canvas.style.height = `${Math.floor(vp.height)}px`;
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
     const task = page.render({
       canvasContext: canvas.getContext('2d')!,
       viewport: vp,
@@ -146,28 +196,70 @@ export class PdfViewer {
     p.canvas = canvas;
     p.renderTask = null;
 
+    if (p.textBuilt) return;
+    p.textBuilt = true;
     p.textLayer.innerHTML = '';
+    // 글자 흐름(stream)은 만든 뒤 끝까지 읽지 않으면 PDF 작업자가 그 흐름을 기다리느라 문서 닫기(destroy)가 끝나지 않는다.
+    // 그래서 쓸 것 하나만 만든다: 글꼴을 바꿀 때는 한 번에 받아(getTextContent) 고치고, 아니면 흐름을 그대로 넘긴다.
+    let source: ConstructorParameters<typeof pdfjsLib.TextLayer>[0]['textContentSource'];
+    if (this.textFont) {
+      const tc = await page.getTextContent();
+      for (const st of Object.values(tc.styles)) st.fontFamily = this.textFont;
+      source = tc;
+    } else {
+      source = page.streamTextContent();
+    }
     const textLayer = new pdfjsLib.TextLayer({
-      textContentSource: page.streamTextContent(),
+      textContentSource: source,
       container: p.textLayer,
       viewport: vp,
     });
     await textLayer.render();
+    p.textDivs = textLayer.textDivs;
+    for (const fn of this.textListeners) fn(p);
   }
 
-  setScale(scale: number): void {
-    const clamped = Math.min(4, Math.max(0.4, scale));
-    if (!this.pdf || clamped === this.scale) {
+  /**
+   * 배율 바꾸기. 화면은 바로 늘리고(이미 그린 그림을 늘려 보여 줌),
+   * 선명하게 다시 그리는 일은 확대·축소를 멈춘 뒤 한 번만 한다 → 휠로 여러 번 돌려도 빠르다.
+   * anchor: 이 화면 좌표(마우스 위치)를 기준으로 확대한다
+   */
+  setScale(scale: number, anchor?: { x: number; y: number }): void {
+    const clamped = Math.min(5, Math.max(0.1, scale));
+    if (!this.pdf || Math.abs(clamped - this.scale) < 1e-4) {
       this.scale = clamped;
       return;
     }
-    // 확대 후에도 보던 위치 유지
-    const ratio = this.container.scrollTop / Math.max(1, this.container.scrollHeight);
+    const c = this.container;
+    const box = c.getBoundingClientRect();
+    const ax = anchor ? anchor.x - box.left : c.clientWidth / 2;
+    const ay = anchor ? anchor.y - box.top : 0;
+    const k = clamped / this.scale;
+    const top = c.scrollTop + ay;
+    const left = c.scrollLeft + ax;
     this.scale = clamped;
-    for (const p of this.pages) this.applySize(p);
-    this.container.scrollTop = ratio * this.container.scrollHeight;
-    this.renderVisible();
+    this.queue = [];
+    for (const p of this.pages) {
+      if (p.renderTask) {
+        p.renderTask.cancel();
+        p.renderTask = null;
+        p.renderedScale = null;
+      }
+      this.applySize(p);
+    }
+    // 기준점 아래 내용이 그대로 그 자리에 있도록 (위 여백 16px은 늘어나지 않음)
+    c.scrollTop = Math.max(0, (top - 16) * k + 16 - ay);
+    c.scrollLeft = Math.max(0, left * k - ax);
+    this.zooming = true;
+    if (this.renderTimer) clearTimeout(this.renderTimer);
+    this.renderTimer = setTimeout(() => {
+      this.zooming = false;
+      this.renderVisible();
+    }, 160);
   }
+
+  private zooming = false;
+  private renderTimer: ReturnType<typeof setTimeout> | null = null;
 
   fitWidth(): void {
     const first = this.pages[0];
@@ -177,11 +269,12 @@ export class PdfViewer {
   }
 
   /** 페이지(1부터)의 yRatio(0~1) 위치로 이동 */
-  scrollTo(page: number, yRatio = 0): void {
+  /** smooth: 부드럽게 (근거·메모 찾아가기). 쪽 번호로 바로 갈 때는 즉시 — 부드러운 스크롤은 그사이 쪽 다시 그리기 등으로 끊길 수 있다 */
+  scrollTo(page: number, yRatio = 0, smooth = true): void {
     const p = this.pages[page - 1];
     if (!p) return;
     const top = p.div.offsetTop + yRatio * p.div.offsetHeight - 80;
-    this.container.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    this.container.scrollTo({ top: Math.max(0, top), behavior: smooth ? 'smooth' : 'auto' });
   }
 
   currentPage(): number {
