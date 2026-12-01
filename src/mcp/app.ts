@@ -7,13 +7,16 @@ import { basename, join } from 'node:path';
 import { hidePaths, LINK_FILE, type LinkFile } from './schema';
 
 const OFF = '앱의 설정에서 "Claude에서 이 앱 쓰기"가 꺼져 있어요. 사용자가 논문 리더의 설정 > Claude 연결에서 켜야 해요.';
-const CLOSED = '논문 리더가 꺼져 있어요. 사용자에게 앱을 켜 달라고 하거나, open_in_app으로 논문을 열면 앱이 켜져요.';
+const CLOSED = '논문 리더가 꺼져 있어요. 사용자에게 앱을 켜 달라고 해 주세요.';
 const PIPE = /^\\\\\.\\pipe\\paper-reader-[0-9a-f]{32}$/;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 class NotRunning extends Error {}
 
 export class AppLink {
+  /** 지금 앱을 켜는 중이면 그 일 (부탁이 한꺼번에 여럿 와도 한 번만 켠다) */
+  private starting: Promise<LinkFile> | null = null;
+
   constructor(private readonly dir: string) {}
 
   private async link(): Promise<LinkFile | null> {
@@ -54,7 +57,7 @@ export class AppLink {
     });
   }
 
-  /** 앱에 부탁한다. launch면 앱이 꺼져 있을 때 켠다 (켜면 남은 번역이 이어질 수 있어 open_in_app만 쓴다) */
+  /** 앱에 부탁한다. launch면 앱이 꺼져 있을 때 켠다 (사용자가 설정에서 허용했을 때만. 켜면 줄에 남은 번역도 이어진다) */
   async call(name: string, params: unknown, opts: { launch?: boolean; timeoutMs?: number } = {}): Promise<unknown> {
     const timeoutMs = opts.timeoutMs ?? 75_000;
     const l = await this.link();
@@ -66,17 +69,30 @@ export class AppLink {
       if (!(err instanceof NotRunning)) throw err;
     }
     if (!opts.launch) throw new Error(CLOSED);
+    this.starting ??= this.start(l).finally(() => (this.starting = null));
+    const now = await this.starting;
+    try {
+      return await this.send(now, name, params, timeoutMs);
+    } catch (err) {
+      throw err instanceof NotRunning ? new Error(CLOSED) : err;
+    }
+  }
+
+  /** 앱을 켜고, 새 통로가 열릴 때까지 기다린다. 앱은 통로를 연 뒤에 파일에 적는다 */
+  private async start(l: LinkFile): Promise<LinkFile> {
+    const opened = async () => {
+      const now = await this.link();
+      if (now?.enabled === false) throw new Error(OFF);
+      return now?.pipe && now.token !== l.token ? now : null;
+    };
+    // 확인하는 사이에 사용자나 다른 부탁이 이미 켰으면 또 켜지 않는다
+    const already = await opened();
+    if (already) return already;
     this.launch(l);
     for (const end = Date.now() + 40_000; Date.now() < end; ) {
       await sleep(500);
-      const now = await this.link();
-      if (now?.enabled === false) throw new Error(OFF);
-      if (!now?.pipe || now.token === l.token) continue;
-      try {
-        return await this.send(now, name, params, timeoutMs);
-      } catch (err) {
-        if (!(err instanceof NotRunning)) throw err;
-      }
+      const now = await opened();
+      if (now) return now;
     }
     throw new Error('앱을 켜려고 했지만 연결되지 않았어요. 사용자에게 논문 리더를 켜 달라고 해 주세요.');
   }
