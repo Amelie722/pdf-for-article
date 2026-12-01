@@ -238,6 +238,23 @@ const MIGRATIONS: string[] = [
      diffs TEXT NOT NULL DEFAULT '[]',
      undone INTEGER NOT NULL DEFAULT 0
    );`,
+  // v19: 논문 요약(배경·이론·방법·절차·의외의 결과, 근거 쪽), AI 제안(의의·내 연구와의 연결), 내 연구 메모
+  `CREATE TABLE paper_summaries (
+     doc_id TEXT PRIMARY KEY REFERENCES documents(id) ON DELETE CASCADE,
+     background TEXT NOT NULL DEFAULT '',
+     theory TEXT NOT NULL DEFAULT '[]',
+     method TEXT NOT NULL DEFAULT '[]',
+     procedure TEXT NOT NULL DEFAULT '[]',
+     surprise TEXT NOT NULL DEFAULT '',
+     pages TEXT NOT NULL DEFAULT '{}',
+     significance TEXT NOT NULL DEFAULT '',
+     connection TEXT NOT NULL DEFAULT '',
+     memo TEXT NOT NULL DEFAULT '',
+     edited TEXT NOT NULL DEFAULT '[]',
+     status TEXT NOT NULL DEFAULT 'none',
+     error TEXT NOT NULL DEFAULT '',
+     updated_at TEXT NOT NULL
+   );`,
 ];
 
 /** 다른 프로그램이 라이브러리 파일을 읽는 동안에는 Windows가 바꿔치기를 막는다. 잠깐이므로 다시 하면 된다 */

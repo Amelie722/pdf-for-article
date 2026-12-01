@@ -261,3 +261,119 @@ export function showSheet(dlg: HTMLDialogElement): void {
   }
   (dlg.querySelector<HTMLElement>('input:not([type=hidden]), textarea, button.primary') ?? dlg).focus?.();
 }
+
+/**
+ * 옆에 띄우는 창(showSheet)을 끌어서 옮기고 크기를 바꿀 수 있게 한다. 자리와 크기는 기억한다.
+ * - handle을 끌면 옮긴다(안의 버튼·입력 칸은 빼고). 두 번 누르면 처음 자리·크기로
+ * - 크기는 창 오른쪽 아래 모서리(CSS resize)로 바꾼다. 사용자가 바꾼 것만 기억한다
+ * - 창 전체가 언제나 프로그램 창 안에 있다. 프로그램 창을 줄이거나 창의 내용이 늘어나도 안으로 들어온다.
+ *   이때 줄인 크기는 기억하지 않으므로, 프로그램 창을 다시 키우면 사용자가 정한 자리·크기로 돌아간다
+ * - 글자 크기 설정은 창을 확대(zoom)한다: 기억하는 값과 잰 값은 화면 기준, style에 넣는 값은 확대하기 전 기준
+ * 띄운 직후에 돌려받은 함수를 부르면 기억한 자리를 적용한다.
+ */
+export function makeMovable(dlg: HTMLDialogElement, handle: HTMLElement, storageKey: string): () => void {
+  type Box = { left?: number; top?: number; width?: number; height?: number };
+  const PAD = 6;
+  let box: Box = {};
+  try {
+    const v = JSON.parse(localStorage.getItem(storageKey) || '{}') as Record<string, unknown>;
+    for (const k of ['left', 'top', 'width', 'height'] as const) if (typeof v?.[k] === 'number' && Number.isFinite(v[k])) box[k] = v[k] as number;
+  } catch {
+    box = {};
+  }
+  const write = () => {
+    try {
+      localStorage.setItem(storageKey, JSON.stringify(box));
+    } catch {
+      // 저장하지 못해도 이번에는 그대로 쓴다
+    }
+  };
+  const zoomOf = () => (dlg as HTMLElement & { currentCSSZoom?: number }).currentCSSZoom ?? 1;
+  /** 코드가 정한 크기 (style 값). 이것과 다르면 사용자가 모서리를 끌어 바꾼 것이다 */
+  let set = { width: '', height: '' };
+  let dragging = false;
+
+  /** 화면 기준 자리로 옮긴다 (창 전체가 들어오게 당겨서) */
+  const place = (left: number, top: number) => {
+    const z = zoomOf();
+    const r = dlg.getBoundingClientRect();
+    dlg.style.left = `${Math.max(PAD, Math.min(left, window.innerWidth - r.width - PAD)) / z}px`;
+    dlg.style.top = `${Math.max(PAD, Math.min(top, window.innerHeight - r.height - PAD)) / z}px`;
+    dlg.style.right = 'auto';
+    dlg.style.bottom = 'auto';
+  };
+  const fullHeight = () => `${(window.innerHeight - PAD * 2) / zoomOf()}px`;
+  /** 기억한 자리·크기를 지금 프로그램 창에 맞춰 적용한다 */
+  const apply = () => {
+    if (!dlg.open) return;
+    // 나타나는 움직임(animation)이 잰 자리를 흔들지 않게
+    dlg.style.animation = 'none';
+    const z = zoomOf();
+    for (const k of ['left', 'top', 'right', 'bottom', 'width', 'height', 'maxWidth', 'maxHeight'] as const) dlg.style[k] = '';
+    if (box.width) dlg.style.width = `${Math.min(box.width, window.innerWidth - PAD * 2) / z}px`;
+    if (box.height) dlg.style.height = `${Math.min(box.height, window.innerHeight - PAD * 2) / z}px`;
+    set = { width: dlg.style.width, height: dlg.style.height };
+    dlg.style.maxWidth = `${(window.innerWidth - PAD * 2) / z}px`;
+    // 옮겼거나 높이를 정했으면 프로그램 창 높이까지 쓴다. 아니면 처음처럼 위쪽 도구 막대를 가리지 않는다
+    if (box.top !== undefined || box.height) dlg.style.maxHeight = fullHeight();
+    // 오른쪽에 붙어 있으면 모서리를 끌 때 왼쪽으로 커지므로, 처음 자리도 왼쪽 위 기준으로 바꿔 둔다
+    const first = dlg.getBoundingClientRect();
+    place(box.left ?? first.left, box.top ?? first.top);
+  };
+
+  handle.classList.add('move-handle');
+  const interactive = 'button, input, textarea, select, a, label';
+  handle.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || (e.target as HTMLElement).closest(interactive)) return;
+    e.preventDefault();
+    const r = dlg.getBoundingClientRect();
+    const dx = e.clientX - r.left;
+    const dy = e.clientY - r.top;
+    let moved = false;
+    handle.setPointerCapture(e.pointerId);
+    const move = (ev: PointerEvent) => {
+      // 두 번 누를 때의 작은 떨림은 옮긴 것으로 치지 않는다
+      if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 4) return;
+      moved = true;
+      dragging = true;
+      place(ev.clientX - dx, ev.clientY - dy);
+    };
+    const up = () => {
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', up);
+      handle.removeEventListener('pointercancel', up);
+      dragging = false;
+      if (!moved) return;
+      const now = dlg.getBoundingClientRect();
+      box = { ...box, left: now.left, top: now.top };
+      write();
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', up);
+    handle.addEventListener('pointercancel', up);
+  });
+  handle.addEventListener('dblclick', (e) => {
+    if ((e.target as HTMLElement).closest(interactive)) return;
+    box = {};
+    write();
+    apply();
+  });
+  new ResizeObserver(() => {
+    if (!dlg.open || dragging) return;
+    // 모서리를 끌면 브라우저가 style에 크기를 적는다: 코드가 정한 값과 다를 때만 사용자가 바꾼 것
+    const userW = !!dlg.style.width && dlg.style.width !== set.width;
+    const userH = !!dlg.style.height && dlg.style.height !== set.height;
+    if (userW || userH) {
+      dlg.style.maxHeight = fullHeight();
+      set = { width: dlg.style.width, height: dlg.style.height };
+      const now = dlg.getBoundingClientRect();
+      box = { ...box, ...(userW ? { width: now.width } : {}), ...(userH ? { height: now.height } : {}) };
+      write();
+    }
+    // 커진 만큼 프로그램 창 밖으로 나갔으면 안으로 당긴다
+    const r = dlg.getBoundingClientRect();
+    if (dlg.style.left && (r.right > window.innerWidth - PAD + 1 || r.bottom > window.innerHeight - PAD + 1)) place(r.left, r.top);
+  }).observe(dlg);
+  window.addEventListener('resize', apply);
+  return apply;
+}

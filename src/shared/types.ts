@@ -126,6 +126,66 @@ export interface DuplicateMatch {
   level: 'doi' | 'title';
 }
 
+// ---- 논문 요약·내 연구 메모 ----
+
+/** 요약 항목 (서지 창 오른쪽) */
+export type SummaryField = 'background' | 'theory' | 'method' | 'procedure' | 'surprise';
+export const SUMMARY_FIELDS: Array<{ key: SummaryField; label: string; list: boolean }> = [
+  { key: 'background', label: '연구배경', list: false },
+  { key: 'theory', label: '이론적 배경', list: true },
+  { key: 'method', label: '연구방법', list: true },
+  { key: 'procedure', label: '연구절차', list: true },
+  { key: 'surprise', label: '의외의 결과', list: false },
+];
+
+export interface PaperSummary {
+  docId: string;
+  /** 연구배경 (한 줄) */
+  background: string;
+  /** 이론적 배경 (키워드) */
+  theory: string[];
+  /** 연구방법 (키워드) */
+  method: string[];
+  /** 연구절차 (차례대로) */
+  procedure: string[];
+  /** 의외의 결과 (없으면 '없음') */
+  surprise: string;
+  /** 항목별 근거 쪽 */
+  pages: Partial<Record<SummaryField, number[]>>;
+  /** AI 제안: 이 연구의 의의 (메모에 저절로 들어가지 않는다) */
+  significance: string;
+  /** AI 제안: 내 연구와 이어지는 지점 (내 연구 주제를 적어 두었을 때만) */
+  connection: string;
+  /** 내 연구 메모 (틀 없이 자유롭게) */
+  memo: string;
+  /** 사용자가 직접 고친 항목: 다시 만들어도 덮어쓰지 않는다 */
+  edited: SummaryField[];
+  /** none: 아직 안 만듦, ok: 만듦, error: 실패 */
+  status: 'none' | 'ok' | 'error';
+  error: string;
+  updatedAt: string;
+}
+export type SummaryPatch = Partial<Pick<PaperSummary, SummaryField | 'memo'>>;
+
+// ---- 하루 한 번 중복 점검 ----
+
+export interface CheckCollection {
+  id: string;
+  /** 상위 컬렉션까지 붙인 이름 */
+  name: string;
+  count: number;
+  /** PC 폴더와 연결된 컬렉션 (합칠 수 없음) */
+  folder: boolean;
+}
+export type CheckIssue =
+  | { key: string; kind: 'name' | 'overlap'; a: CheckCollection; b: CheckCollection; shared: number }
+  | { key: string; kind: 'paper'; level: 'doi' | 'title'; docs: Array<{ docId: string; title: string; fileName: string }> };
+export interface CollectionCheck {
+  /** 이번에 점검했는지 (하루가 안 지났거나 꺼 두었으면 false) */
+  ran: boolean;
+  issues: CheckIssue[];
+}
+
 /** 라이브러리 안의 중복 의심 묶음 */
 export interface DuplicateGroup {
   level: 'doi' | 'title';
@@ -261,13 +321,19 @@ export interface AppSettings {
   onboardingDone: boolean;
   /** Claude(MCP)가 이 앱에 일을 부탁할 수 있는지 (기본 꺼짐) */
   claudeLink: boolean;
+  /** 내 연구 주제 (논문 요약에서 "내 연구와 이어지는 지점"을 제안할 때 참고) */
+  myResearch: string;
+  /** 논문을 처음 열어 서지 창이 뜰 때 요약을 저절로 만든다 */
+  autoSummary: boolean;
+  /** 하루 한 번 컬렉션·논문 중복을 점검해 알린다 */
+  collectionCheck: boolean;
 }
 
 export type ThemePref = 'system' | 'light' | 'dark';
 export type TextSizePref = 'small' | 'normal' | 'large';
 
 /** 바꿀 수 있는 화면·편의 설정 (값은 문자열로 저장) */
-export type PrefKey = 'highlightTranslate' | 'watchEnabled' | 'theme' | 'textSize' | 'colorLabels' | 'onboardingDone' | 'claudeLink';
+export type PrefKey = 'highlightTranslate' | 'watchEnabled' | 'theme' | 'textSize' | 'colorLabels' | 'onboardingDone' | 'claudeLink' | 'myResearch' | 'autoSummary' | 'collectionCheck';
 
 /** 하이라이트 색과 기본 뜻 */
 export const HIGHLIGHT_COLORS: Array<{ color: string; label: string }> = [
@@ -343,7 +409,7 @@ export interface TokenUsage {
   costUsd: number;
 }
 
-export type UsageKind = 'ask' | 'glossary' | 'translate' | 'suggest' | 'compare' | 'highlight';
+export type UsageKind = 'ask' | 'glossary' | 'translate' | 'suggest' | 'compare' | 'highlight' | 'summary';
 
 /** 초록으로 고른 컬렉션 추천 */
 export interface CollectionSuggestion {
@@ -505,6 +571,21 @@ export interface Api {
   duplicateGroups(): Promise<DuplicateGroup[]>;
   /** 서로 다른 논문이라고 표시 (다시 중복으로 묻지 않음) */
   dismissDuplicate(docIds: string[]): Promise<void>;
+
+  // 논문 요약·내 연구 메모
+  getSummary(docId: string): Promise<PaperSummary>;
+  /** 사용자가 고친 요약 항목·메모 저장 (고친 항목은 다시 만들어도 덮어쓰지 않는다) */
+  saveSummary(docId: string, patch: SummaryPatch): Promise<PaperSummary>;
+  /** Claude로 요약을 만든다. 본문은 문서 MD가 있으면 그것을, 없으면 text([p.N] 표시가 든 PDF 글)를 쓴다 */
+  generateSummary(docId: string, text: string): Promise<PaperSummary>;
+
+  // 하루 한 번 중복 점검
+  /** force가 아니면 하루에 한 번만 실제로 점검한다 */
+  runCollectionCheck(force: boolean): Promise<CollectionCheck>;
+  /** 이 항목은 다시 알리지 않는다 (컬렉션 쌍) */
+  dismissCollectionCheck(key: string): Promise<void>;
+  /** from의 문서·하위 컬렉션을 into로 옮기고 from을 지운다 */
+  mergeCollections(fromId: string, intoId: string): Promise<void>;
 
   // 문서 → Markdown (쪽·절을 살린 글 파일. 여러 논문 비교용 재료)
   /** MD를 (다시) 만들어야 하는 논문 */
@@ -671,6 +752,12 @@ export const Channels = {
   findDuplicates: 'duplicates:find',
   duplicateGroups: 'duplicates:groups',
   dismissDuplicate: 'duplicates:dismiss',
+  getSummary: 'summary:get',
+  saveSummary: 'summary:save',
+  generateSummary: 'summary:generate',
+  runCollectionCheck: 'collection-check:run',
+  dismissCollectionCheck: 'collection-check:dismiss',
+  mergeCollections: 'collection-check:merge',
   markdownPending: 'markdown:pending',
   languagePending: 'markdown:language-pending',
   saveLanguage: 'markdown:save-language',

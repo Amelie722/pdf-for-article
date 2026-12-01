@@ -450,7 +450,10 @@ const startApp = async () => {
     if (r.error) check(`앱이 꺼져 있어도 읽기: ${n}`, false, r.error);
   }
   check('앱이 꺼져 있어도 읽기가 되고, 라이브러리 파일은 그대로', hash(libFile) === h1 && fs.readdirSync(data).sort().join() === ls1);
-  check('앱이 꺼져 있으면 바꾸기는 "켜 주세요"', /켜 달라고/.test((await tool('set_document_flags', { document_ids: [ids.en], starred: false })).error) && hash(libFile) === h1);
+  for (const [n, a] of [['get_translation_status', {}], ['stop_translation', { document_id: ids.en }], ['stop_questions', { table_id: run.table_id }], ['check_request', { request_id: '00000000-0000-4000-8000-000000000000' }]]) {
+    const r = await tool(n, a);
+    check(`상태를 보거나 멈추는 도구는 앱을 켜지 않음: ${n}`, /꺼져 있어요/.test(r.error ?? '') && !link().pipe, JSON.stringify(r));
+  }
 
   // ---- 앱을 켜서 열기 ----
   // 먼저 가짜 electron.exe(Node 사본)로, 켜지는 앱이 시험용 환경을 받는지 확인한다. 아니면 진짜 앱을 켜지 않는다
@@ -460,20 +463,28 @@ const startApp = async () => {
   fs.copyFileSync(process.execPath, fakeExe);
   const out = path.join(fakeDir, 'env.json');
   const script = path.join(fakeDir, 'env.js');
-  fs.writeFileSync(script, `require('fs').writeFileSync(${JSON.stringify(out)}, JSON.stringify(process.env))`);
+  const starts = path.join(fakeDir, 'starts.txt');
+  fs.writeFileSync(script, `require('fs').appendFileSync(${JSON.stringify(starts)}, 'x'); require('fs').writeFileSync(${JSON.stringify(out)}, JSON.stringify(process.env))`);
   fs.writeFileSync(linkFile, JSON.stringify({ ...l2, launch: { exe: path.join(fakeDir, 'other.exe'), args: [], cwd: fakeDir } }));
   // Claude 앱처럼 Electron을 Node로 써서 서버를 켠다
   const asClaude = await connectServer(exe, { ELECTRON_RUN_AS_NODE: '1', NODE_OPTIONS: '--no-warnings' });
   check('앱이 아닌 프로그램은 켜지 않음', /꺼져 있어요/.test((await asClaude.tool('open_in_app', { document_id: ids.en })).error));
+  // 설정을 꺼 두었으면 어떤 부탁으로도 앱을 켜지 않는다
+  fs.writeFileSync(linkFile, JSON.stringify({ ...l2, enabled: false, launch: { exe: fakeExe, args: [script], cwd: fakeDir } }));
+  const offs = await Promise.all([asClaude.tool('open_in_app', { document_id: ids.en }), asClaude.tool('set_document_flags', { document_ids: [ids.en], starred: false }), asClaude.tool('estimate_translation', { document_ids: [ids.en] })]);
+  await sleep(1500);
+  check('설정을 꺼 두면 앱을 켜지 않음', offs.every((r) => /설정 > Claude 연결/.test(r.error ?? '')) && !fs.existsSync(starts), JSON.stringify(offs));
   fs.writeFileSync(linkFile, JSON.stringify({ ...l2, launch: { exe: fakeExe, args: [script], cwd: fakeDir } }));
   const tryFake = asClaude.tool('open_in_app', { document_id: ids.en });
+  const tryOthers = Promise.all([asClaude.tool('set_document_flags', { document_ids: [ids.en], starred: false }), asClaude.tool('create_collection', { name: '만들어지면 안 됨' })]);
   await until(() => fs.existsSync(out) && fs.statSync(out).size > 10);
   await sleep(300);
   const env = JSON.parse(fs.readFileSync(out, 'utf8'));
   const safe = env.PAPER_READER_DATA_DIR === data && env.PAPER_READER_HIDDEN_WINDOW === '1' && env.PAPER_READER_FAKE_CLAUDE === '1';
   check('켜지는 앱이 시험용 환경을 받음', safe);
   check('ELECTRON_RUN_AS_NODE·NODE_OPTIONS는 넘기지 않음', env.ELECTRON_RUN_AS_NODE === undefined && env.NODE_OPTIONS === undefined);
-  check('켜지지 않으면 알려 줌', /연결되지 않았어요/.test((await tryFake).error ?? ''));
+  check('켜지지 않으면 알려 줌', /연결되지 않았어요/.test((await tryFake).error ?? '') && (await tryOthers).every((r) => /연결되지 않았어요/.test(r.error ?? '')));
+  check('부탁 세 개가 한꺼번에 와도 앱은 한 번만 켬', fs.readFileSync(starts, 'utf8') === 'x', fs.readFileSync(starts, 'utf8'));
   fs.writeFileSync(linkFile, JSON.stringify(l2));
   if (safe && l2.launch.exe.toLowerCase() === exe.toLowerCase() && path.resolve(l2.launch.args[0]) === appDir) {
     const r = await asClaude.tool('open_in_app', { document_id: ids.en, page: 2 });
@@ -483,6 +494,20 @@ const startApp = async () => {
     if (l3.pid) process.kill(l3.pid);
     await sleep(1500);
     check('앱이 갑자기 꺼져 통로 정보가 남아도 "꺼져 있음"으로 알려 줌', /꺼져 있어요/.test((await tool('get_translation_status')).error ?? ''));
+
+    // 갑자기 꺼진 뒤에도, 바꾸기·예상을 한꺼번에 부탁하면 앱을 켜서 모두 한 번씩 한다
+    const name = '꺼진 앱에 부탁한 컬렉션';
+    const [flags, coll, est] = await Promise.all([
+      asClaude.tool('set_document_flags', { document_ids: [ids.en], starred: false }),
+      asClaude.tool('create_collection', { name }),
+      asClaude.tool('estimate_translation', { document_ids: [ids.en] }),
+    ]);
+    const l4 = link();
+    check('꺼진 앱에 바꾸기·예상을 부탁하면 켜서 함', !flags.error && !coll.error && !/꺼져 있어요|연결되지 않았어요/.test(est.error ?? '') && !!l4.pipe && l4.token !== l3.token, JSON.stringify([flags, coll, est]));
+    const found = JSON.stringify(await tool('list_collections')).split(name).length - 1;
+    check('부탁한 일은 한 번만 실행됨', found === 1, String(found));
+    if (l4.pid && l4.pid !== l3.pid) process.kill(l4.pid);
+    await sleep(1500);
   } else check('켜는 방법이 시험 앱을 가리킴', false, JSON.stringify(l2.launch));
 
   // ---- 새지 않는지 ----

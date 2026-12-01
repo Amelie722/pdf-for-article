@@ -198,53 +198,104 @@
 
   <dialog id="paper-dialog" class="wide">
     <form method="dialog">
-      <h3 class="pd-title">서지 정보</h3>
+      <div class="pd-head" title="끌어서 옮기기 · 두 번 누르면 처음 자리로">
+        <h3 class="pd-title">서지 정보</h3>
+        <label class="check"><input type="checkbox" name="isPaper"> 이 문서는 논문입니다 (논문 모드)</label>
+        <span class="pd-grip" aria-hidden="true">⠿ 끌어서 옮기기</span>
+      </div>
       <p class="pd-sub"></p>
       <p class="pd-dup" hidden></p>
-      <div class="pd-suggest">
-        <div class="pd-suggest-head">
-          <span class="pd-suggest-title">컬렉션</span>
-          <small class="pd-suggest-status"></small>
-          <span class="spacer"></span>
-          <button type="button" data-act="suggest" title="Claude가 초록(첫 쪽)을 읽고 어울리는 컬렉션을 고릅니다 (구독 사용량 아주 조금)">초록으로 추천받기</button>
+      <div class="pd-cols">
+        <div class="pd-left">
+          <div class="pd-suggest">
+            <div class="pd-suggest-head">
+              <span class="pd-suggest-title">컬렉션</span>
+              <small class="pd-suggest-status"></small>
+              <span class="spacer"></span>
+              <button type="button" data-act="suggest" title="Claude가 초록(첫 쪽)을 읽고 어울리는 컬렉션을 고릅니다 (구독 사용량 아주 조금)">초록으로 추천받기</button>
+            </div>
+            <p class="pd-colls"></p>
+            <div class="pd-coll-chips"></div>
+            <ul class="pd-suggest-list"></ul>
+            <div class="pd-coll-new">
+              <input name="newColl" placeholder="새 컬렉션 이름 (예: 학위논문 선행연구)" autocomplete="off">
+              <button type="button" data-act="new-coll">＋ 만들어 넣기</button>
+            </div>
+          </div>
+          <div class="pd-grid">
+            <label>DOI</label>
+            <div class="row"><input name="doi" placeholder="10.xxxx/xxxx"><button type="button" data-act="lookup" title="이 DOI의 서지를 가져오기 (Crossref·DOI 등록 기관)">DOI로 가져오기</button></div>
+            <label>제목</label>
+            <input name="title">
+            <label>저자</label>
+            <textarea name="authors" rows="2" placeholder="한 줄에 한 명. 영문은 성, 이름 (예: Smith, John) / 한국 저자는 이름 전체 (예: 김철수)"></textarea>
+            <label>연도</label>
+            <div class="row pd-year"><input name="year" inputmode="numeric" class="short"><label>학술지</label><input name="journal"></div>
+            <label>등재</label>
+            <div class="idx-box"><span class="idx-checks"></span><small class="idx-note"></small></div>
+          </div>
+          <fieldset class="pd-files">
+            <legend>파일 정리</legend>
+            <div class="pd-file-row"><label class="check"><input type="checkbox" name="doRename"> 파일 이름 바꾸기</label><input name="fileName" class="pd-filename"></div>
+            <div class="pd-file-row"><label class="check"><input type="checkbox" name="doMove"> 논문 폴더로 옮기기</label><small class="pd-folder"></small></div>
+          </fieldset>
         </div>
-        <p class="pd-colls"></p>
-        <div class="pd-coll-chips"></div>
-        <ul class="pd-suggest-list"></ul>
-        <div class="pd-coll-new">
-          <input name="newColl" placeholder="새 컬렉션 이름 (예: 학위논문 선행연구)" autocomplete="off">
-          <button type="button" data-act="new-coll">＋ 만들어 넣기</button>
+        <div class="pd-right">
+          <div class="pd-sum">
+            <div class="pd-suggest-head">
+              <span class="pd-suggest-title">논문 요약</span>
+              <small class="pd-sum-status"></small>
+              <span class="spacer"></span>
+              <button type="button" data-act="summarize" title="Claude가 논문 본문 전체를 읽고 쉬운 말로 정리합니다 (구독 사용량이 듭니다: 논문 한 편 분량). 직접 고친 칸은 덮어쓰지 않아요">요약 만들기</button>
+            </div>
+            <div class="pd-sum-grid">
+              <label>연구배경<span class="pd-pg" data-pg="background"></span></label>
+              <textarea name="sumBackground" rows="2" placeholder="왜 이 연구를 했는지 한 줄"></textarea>
+              <label>이론적 배경<span class="pd-pg" data-pg="theory"></span></label>
+              <textarea name="sumTheory" rows="2" placeholder="키워드, 키워드 (쉼표로 나눔)"></textarea>
+              <label>연구방법<span class="pd-pg" data-pg="method"></span></label>
+              <textarea name="sumMethod" rows="2" placeholder="키워드, 키워드 (쉼표로 나눔)"></textarea>
+              <label>연구절차<span class="pd-pg" data-pg="procedure"></span></label>
+              <textarea name="sumProcedure" rows="2" placeholder="○○ → ○○ → ○○ → ○○"></textarea>
+              <label>의외의 결과<span class="pd-pg" data-pg="surprise"></span></label>
+              <textarea name="sumSurprise" rows="2" placeholder="예상과 다르게 나온 결과 (없으면 없음)"></textarea>
+            </div>
+          </div>
+          <div class="pd-memo">
+            <div class="pd-suggest-head">
+              <span class="pd-suggest-title">내 연구 메모</span>
+              <small class="pd-memo-status">틀 없이 자유롭게. 적으면 바로 저장돼요</small>
+            </div>
+            <textarea name="sumMemo" rows="4" placeholder="이 논문을 내 연구에 어떻게 쓸지, 떠오른 생각을 적어 두세요"></textarea>
+            <div class="pd-ai" hidden>
+              <div class="pd-ai-item" data-ai="significance" hidden>
+                <div class="pd-ai-head"><b>AI 제안 · 이 연구의 의의</b><button type="button" data-act="memo-add">메모에 넣기</button></div>
+                <p></p>
+              </div>
+              <div class="pd-ai-item" data-ai="connection" hidden>
+                <div class="pd-ai-head"><b>AI 제안 · 내 연구에 쓸 수 있는 지점</b><button type="button" data-act="memo-add">메모에 넣기</button></div>
+                <p></p>
+              </div>
+              <small class="pd-ai-note" hidden></small>
+            </div>
+          </div>
         </div>
       </div>
-      <label class="check"><input type="checkbox" name="isPaper"> 이 문서는 논문입니다 (논문 모드)</label>
-      <div class="pd-grid">
-        <label>DOI</label>
-        <div class="row"><input name="doi" placeholder="10.xxxx/xxxx"><button type="button" data-act="lookup" title="이 DOI의 서지를 가져오기 (Crossref·DOI 등록 기관)">DOI로 가져오기</button></div>
-        <label>제목</label>
-        <input name="title">
-        <label>저자</label>
-        <textarea name="authors" rows="3" placeholder="한 줄에 한 명. 영문은 성, 이름 (예: Smith, John) / 한국 저자는 이름 전체 (예: 김철수)"></textarea>
-        <label>연도</label>
-        <input name="year" inputmode="numeric" class="short">
-        <label>학술지</label>
-        <input name="journal">
-        <label>등재</label>
-        <div class="idx-box"><span class="idx-checks"></span><small class="idx-note"></small></div>
-      </div>
-      <fieldset class="pd-files">
-        <legend>파일 정리</legend>
-        <label class="check"><input type="checkbox" name="doRename"> 파일 이름 바꾸기</label>
-        <input name="fileName" class="pd-filename">
-        <label class="check"><input type="checkbox" name="doMove"> 논문 폴더로 옮기기</label>
-        <small class="pd-folder"></small>
-      </fieldset>
-      <p class="pd-status"></p>
-      <button type="button" class="link-btn" data-act="refind" title="PDF를 다시 읽고 DOI 등록 기관·Crossref·OpenAlex에서 처음부터 찾습니다 (적용을 눌러야 저장)">↻ 서지를 처음부터 다시 찾기</button>
       <menu>
-        <span class="spacer"></span>
+        <button type="button" class="link-btn" data-act="refind" title="PDF를 다시 읽고 DOI 등록 기관·Crossref·OpenAlex에서 처음부터 찾습니다 (적용을 눌러야 저장)">↻ 서지를 처음부터 다시 찾기</button>
+        <p class="pd-status"></p>
         <button value="later" formnovalidate>나중에</button>
         <button value="apply" class="primary">적용</button>
       </menu>
+    </form>
+  </dialog>
+
+  <dialog id="collcheck-dialog" class="wide">
+    <form method="dialog">
+      <h3>겹치는 것 점검</h3>
+      <p class="hint">하루에 한 번 살펴봐요. 저절로 합치거나 지우지 않아요. 그대로 두려면 닫으면 되고, 내일 다시 알려 드려요.</p>
+      <ul class="cck-list"></ul>
+      <menu><button value="close" class="primary">닫기</button></menu>
     </form>
   </dialog>
 
@@ -318,7 +369,7 @@
 
       <h4>Claude 연결</h4>
       <label class="check"><input type="checkbox" name="claudeLink"> Claude에서 이 앱 쓰기 (논문 열기·메모·번역 부탁 등)</label>
-      <p class="hint">이 PC의 Claude에 "논문 리더"를 등록했을 때만 쓰여요. 지우기와 파일 바꾸기는 이 앱에서 확인을 눌러야 실행돼요.<br>이 설정을 꺼도, 등록해 둔 Claude는 라이브러리를 읽을 수 있어요. 읽지 못하게 하려면 Claude에서 등록을 지우세요.</p>
+      <p class="hint">이 PC의 Claude에 "논문 리더"를 등록했을 때만 쓰여요. 한 번 켜면 앱을 다시 켜도 유지돼요. 켜 두면 앱이 꺼져 있을 때 Claude가 앱을 켜서 부탁한 일을 해요(남아 있던 번역도 이어져요). 지우기와 파일 바꾸기는 이 앱에서 확인을 눌러야 실행돼요.<br>이 설정을 꺼도, 등록해 둔 Claude는 라이브러리를 읽을 수 있어요. 읽지 못하게 하려면 Claude에서 등록을 지우세요.</p>
       <div class="row"><button type="button" data-act="claude-changes">Claude가 한 변경 보기</button></div>
 
       <h4>논문 모으기</h4>
@@ -345,6 +396,16 @@
       <p class="hint">전체 번역이 있으면 그것을 쓰고, 없을 때만 Claude(빠른 모델)를 써요. 꺼도 글을 고른 뒤 [번역]을 누를 수 있어요.</p>
       <label class="field-label">내 주 분야 (용어집을 만들 때 참고)</label>
       <div class="row"><input name="myField" placeholder="예: 교육공학"><button type="button" data-act="save-field">저장</button></div>
+
+      <h4>논문 요약·내 연구</h4>
+      <label class="check"><input type="checkbox" name="autoSummary"> 논문을 처음 열 때 요약을 저절로 만들기 (논문 한 편 분량의 사용량)</label>
+      <p class="hint">꺼도 서지 창(Ctrl+I)에서 [요약 만들기]를 누를 수 있어요. 이미 있는 논문은 저절로 만들지 않아요.</p>
+      <label class="field-label">내 연구 주제 (적어 두면 "내 연구에 쓸 수 있는 지점"을 제안해요)</label>
+      <div class="row top"><textarea name="myResearch" rows="3" placeholder="예: 초등 AI 교육에서 생성형 AI를 쓴 프로젝트 수업이 문제 해결력에 주는 영향"></textarea><button type="button" data-act="save-research">저장</button></div>
+
+      <h4>겹치는 것 점검</h4>
+      <label class="check"><input type="checkbox" name="collectionCheck"> 하루에 한 번, 겹치는 컬렉션과 같은 논문이 있는지 살펴보고 알리기</label>
+      <div class="row"><button type="button" data-act="coll-check-now">지금 점검하기</button></div>
 
       <h4>학술지 등재 표시</h4>
       <p class="hint">SSCI·SCIE·SCOPUS·KCI 목록 파일(xlsx·csv)을 가져오면 라이브러리에 등재 여부가 표시돼요.

@@ -37,6 +37,9 @@ export function readSettings(db: Db): AppSettings {
     colorLabels: { ...Object.fromEntries(HIGHLIGHT_COLORS.map((c) => [c.color, c.label])), ...safeJson(getSetting(db, 'colorLabels')) },
     onboardingDone: getSetting(db, 'onboardingDone') === '1',
     claudeLink: getSetting(db, 'claudeLink') === '1',
+    myResearch: getSetting(db, 'myResearch'),
+    autoSummary: getSetting(db, 'autoSummary') !== '0',
+    collectionCheck: getSetting(db, 'collectionCheck') !== '0',
   };
 }
 

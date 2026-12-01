@@ -73,7 +73,7 @@ export const settingsModule: RendererModule = {
     });
 
     const usageBox = dlg.querySelector<HTMLElement>('.usage-box')!;
-    const KIND = { ask: '질문', glossary: '용어집', translate: '번역', suggest: '컬렉션 추천', compare: '여러 논문 질문', highlight: '하이라이트 번역' } as const;
+    const KIND = { ask: '질문', glossary: '용어집', translate: '번역', suggest: '컬렉션 추천', compare: '여러 논문 질문', highlight: '하이라이트 번역', summary: '논문 요약' } as const;
     const renderUsage = async (s: AppSettings) => {
       const u = await api.usageSummary();
       const tok = (t: UsageTotal) => fmtTokens(t.input + t.output + t.cacheRead + t.cacheWrite);
@@ -97,6 +97,12 @@ export const settingsModule: RendererModule = {
     const linkBox = dlg.querySelector<HTMLInputElement>('[name=claudeLink]')!;
     linkBox.addEventListener('change', () => run(() => api.setPreference('claudeLink', linkBox.checked ? '1' : '0')));
     dlg.querySelector('[data-act=claude-changes]')!.addEventListener('click', () => window.dispatchEvent(new CustomEvent('app:command', { detail: 'claude-changes' })));
+    const sumBox = dlg.querySelector<HTMLInputElement>('[name=autoSummary]')!;
+    sumBox.addEventListener('change', () => run(() => api.setPreference('autoSummary', sumBox.checked ? '1' : '0')));
+    const checkBox = dlg.querySelector<HTMLInputElement>('[name=collectionCheck]')!;
+    checkBox.addEventListener('change', () => run(() => api.setPreference('collectionCheck', checkBox.checked ? '1' : '0')));
+    const researchInput = dlg.querySelector<HTMLTextAreaElement>('[name=myResearch]')!;
+    dlg.querySelector('[data-act=save-research]')!.addEventListener('click', () => run(() => api.setPreference('myResearch', researchInput.value.trim())));
     const fieldInput = dlg.querySelector<HTMLInputElement>('[name=myField]')!;
     dlg.querySelector('[data-act=save-field]')!.addEventListener('click', () => run(() => api.setMyField(fieldInput.value)));
 
@@ -169,6 +175,9 @@ export const settingsModule: RendererModule = {
           (c) => `<label class="color-label-row"><i style="background:${c.color}"></i><input data-color="${c.color}" value="${escapeHtml(s.colorLabels[c.color] ?? c.label)}" maxlength="12" placeholder="${escapeHtml(c.label)}"></label>`,
         ).join('');
       if (document.activeElement !== fieldInput) fieldInput.value = s.myField;
+      sumBox.checked = s.autoSummary;
+      checkBox.checked = s.collectionCheck;
+      if (document.activeElement !== researchInput) researchInput.value = s.myResearch;
       radios.forEach((r) => (r.checked = r.value === s.claudeProvider));
       apiBox.style.opacity = s.claudeProvider === 'api' ? '1' : '.5';
       cliEl.textContent = s.cliPath

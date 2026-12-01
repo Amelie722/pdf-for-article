@@ -147,6 +147,14 @@ results.push(run('창을 숨긴 채 분석', 'hidden-analysis-test.js', [project
 mkdirSync(join(work, 'mcp'), { recursive: true });
 results.push(run('Claude 연결 (MCP)', 'mcp-test.js', [project, join(work, 'mcp'), fixtures]));
 
+// 26) 논문 요약·내 연구 메모·서지 창 옮기기 (가짜 Claude)
+mkdirSync(join(work, 'sum'), { recursive: true });
+results.push(run('논문 요약·서지 창', 'summary-test.js', [project, join(work, 'sum'), fixtures]));
+
+// 27) 하루 한 번 중복 점검
+mkdirSync(join(work, 'collcheck'), { recursive: true });
+results.push(run('하루 한 번 중복 점검', 'collection-check-test.js', [project, join(work, 'collcheck')]));
+
 console.log('\n=== 요약 ===');
 for (const r of results) console.log(`${r.ok ? '통과' : '실패'}  ${r.name}`);
 const failed = results.filter((r) => !r.ok).length;
