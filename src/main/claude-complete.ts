@@ -50,6 +50,25 @@ function fakeCompleter(): Completer {
         const quote = (pm?.[2] ?? '').replace(/^#+\s*/, '').slice(0, 80);
         return { text: JSON.stringify({ found: true, answer: `[시험 답] ${cq[1].slice(0, 20)} — 표본 30명`, pages: [page], quote }), usage: null };
       }
+      // 논문 요약 시험: 정해진 답 (내 연구 주제를 보냈을 때만 연결 제안). 논문에 FAKESUMMARYFAIL이 있으면 실패
+      if (prompt.includes('<summary_request/>')) {
+        await sleep(500);
+        if (prompt.includes('FAKESUMMARYFAIL')) throw new CompleteError('시험용 요약 실패', '');
+        const page = Number(prompt.match(/\[p\.(\d+)\]/)?.[1] ?? 1);
+        return {
+          text: JSON.stringify({
+            background: '[시험] 연구를 한 까닭 한 줄: 학생이 생성형 AI를 쓸 때 스스로 생각하는 힘이 어떻게 달라지는지 알려진 것이 적어서 이를 살펴보려고 했다.',
+            theory: ['스스로 배우는 힘(자기조절학습)', '구성주의'],
+            method: ['설문 30명', '면담', '사전·사후 검사를 한 준실험 설계(quasi-experimental design)', '대응표본 t검정(paired t-test)', '주제 분석(thematic analysis)'],
+            procedure: ['대상 모집', '수업 적용', '설문', '분석'],
+            surprise: '없음',
+            pages: { background: [page], method: [page, page + 1], surprise: [] },
+            significance: '[시험] 이 연구의 의의 제안. 이 문장은 실제 요약만큼 길게 써서 창의 높이를 잴 때 쓰려고 넣은 시험용 문장이며, 두세 문장 분량이 되도록 충분히 길게 이어서 적었다. 이 문장은 실제 요약만큼 길게 써서 창의 높이를 잴 때 쓰려고 넣은 시험용 문장이며, 두세 문장 분량이 되도록 충분히 길게 이어서 적었다.',
+            connection: prompt.includes('<my_research>') ? '[시험] 내 연구와 이어지는 지점 제안. 이 문장은 실제 요약만큼 길게 써서 창의 높이를 잴 때 쓰려고 넣은 시험용 문장이며, 두세 문장 분량이 되도록 충분히 길게 이어서 적었다. 이 문장은 실제 요약만큼 길게 써서 창의 높이를 잴 때 쓰려고 넣은 시험용 문장이며, 두세 문장 분량이 되도록 충분히 길게 이어서 적었다.' : '',
+          }),
+          usage: null,
+        };
+      }
       // 컬렉션 추천 시험: 첫 컬렉션을 고른다
       if (prompt.includes('<collections>')) {
         await sleep(300);

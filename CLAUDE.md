@@ -23,7 +23,7 @@
 - Claude 연결은 두 가지: Claude Code(구독, 기본) / API 키. Claude Code는 셸 없이 인자 배열로 실행하고, 도구·MCP·설정 파일을 끄고(`--tools ""` 등), `cleanEnv()`로 CLAUDE_*/ANTHROPIC_* 환경 변수를 넘기지 않는다.
   - 질문: `main/claude-session.ts`가 논문별 세션을 이어 쓴다(stream-json, `--resume`). 세션 ID는 `claude_sessions` 테이블.
   - 용어집·번역·컬렉션 추천(`modules/suggest.ts`, Haiku): `main/claude-complete.ts`의 한 번 호출. 시험에서는 `PAPER_READER_FAKE_CLAUDE=1`로 가짜 답.
-  - 사용량은 `usage-store.ts`의 `recordUsage`로 모두 기록한다 (종류: ask/glossary/translate/suggest/compare/highlight).
+  - 사용량은 `usage-store.ts`의 `recordUsage`로 모두 기록한다 (종류: ask/glossary/translate/suggest/compare/highlight/summary).
 - 3단계 번역: 화면 `translate-extract.ts`(블록·문장·위치 추출, 표는 세로 빈 띠로 칸을 나눠 칸 단위 블록 `cell`) → main `modules/translate.ts`(용어집·쪽 단위 번역, 쪽별 저장) → `translate-render.ts`(pdf-lib로 원본 위에 덮어 그리기, 한글 글꼴은 Windows 맑은 고딕). 문장 위치(`SentenceLink`)로 원문·번역 주석을 `link_id`로 묶는다.
   - 추출 방식을 바꾸면 `shared/translation.ts`의 `EXTRACT_VERSION`을 올린다. 예전 판 번역본은 번역 창에서 다시 번역을 권하고, 글이 같은 문장은 예전 번역을 다시 쓴다(`upgradeTranslation`).
 - 창 안 입력 칸의 Enter: `<form method="dialog">` 기본은 "첫 번째 버튼"(이 앱에선 취소)이라 `ui.ts`의 `installDialogEnterKey`가 막는다. Enter로 확인하게 할 창은 form에 `data-enter="primary"`를 붙인다.
@@ -38,7 +38,7 @@
 - 여러 논문 질문(논문별 답 표, Elicit 방식): main `modules/compare.ts`(칸 = 논문 × 질문마다 따로 호출, 재료는 문서 MD에서 참고문헌 뺀 것, JSON {found, answer, pages, quote}), 화면 `modules/compare.ts`(라이브러리 `#lib-compare`·우클릭 → `compare:open`). 표는 `compare_*` 테이블에 저장. 시험은 가짜 Claude(`<question>`이 든 프롬프트에 가짜 답).
 - 이동 기록(뒤로·앞으로): `modules/history.ts`. "뛰어서 이동"하는 코드는 이동 직전에 bus `nav:record`를 보낸다(일반 스크롤은 기록 안 함). 패널(질문 표·메모 모음)에서 문서로 갈 때는 문서를 연 뒤에 패널을 닫는다 (열기가 남기는 기록과 같은 자리로 묶이게).
 - 본문에서 찾기(Ctrl+F): 계산은 `renderer/textfind.ts`(화면과 무관, 조각 목록 → 찾은 범위), 막대·표시·이동은 `modules/find.ts`. 정확한 위치는 `PageView.textDivs`(getTextContent의 items와 같은 순서)로 구한다. 번역본에 덮인 원문 판단은 `isCovered` 하나만 쓴다.
-- 사용자가 앱을 켜 둔 동안에는 `dist`를 다시 만들지 않는다: `PAPER_READER_DIST=<임시>/dist`로 빌드하고 `<임시>`에 package.json을 복사한 뒤 `PAPER_READER_APP_DIR=<임시>`로 시험한다 (지금은 find·print·translation-tag·doc-switch·tr-run·close·table·folder·markdown·compare·delete·lock·nav·ux·highlight-ko·zoom-undo·fit·select·collection-menu·translate-queue·hidden-analysis 시험만 지원).
+- 사용자가 앱을 켜 둔 동안에는 `dist`를 다시 만들지 않는다: `PAPER_READER_DIST=<임시>/dist`로 빌드하고 `<임시>`에 package.json을 복사한 뒤 `PAPER_READER_APP_DIR=<임시>`로 시험한다 (지금은 find·print·translation-tag·doc-switch·tr-run·close·table·folder·markdown·compare·delete·lock·nav·ux·highlight-ko·zoom-undo·fit·select·collection-menu·translate-queue·hidden-analysis·summary·collection-check·duplicate·mcp 시험만 지원).
 - 인쇄(Ctrl+P): 화면 `modules/print.ts`가 PDF 원본을 쪽마다 인쇄 해상도로 새로 그려(`intent: 'print'`, 캔버스에 `alpha: false` 금지) main `modules/print.ts`에 넘기고, 숨은 창에서 `webContents.print`로 Windows 인쇄 창을 연다. 시험에서는 절대 실제 인쇄를 하지 않는다: 시험용 데이터 폴더면 코드가 막고, `PAPER_READER_FAKE_PRINT=<폴더>`면 같은 배치를 PDF로 뽑는다.
 - 번역 여부 표시: 언어는 `shared/language.ts`(문서 MD 전체의 한글 비율, `documents.lang`에 한 번 저장), 번역의 실제 상태는 `main/translation-state.ts`의 `listTranslations`(쪽 수·번역본 파일까지 확인) 하나만 쓴다. 켤 때 `resetInterrupted`가 중간에 끊긴 번역을 '멈춤'으로 바로잡는다.
 - 문서를 바꿔도 섞이지 않게: `showSheet` 창은 떠 있는 채로 다른 문서를 열 수 있고, 기다린 결과는 늦게 온다. 그래서
@@ -72,6 +72,14 @@
   - 설치 파일은 `npm run pack:mcp`(→ `release/paper-reader.mcpb`)로 만든다. 서버를 고치면 다시 만들어 다시 설치해야 한다. 사용자의 Claude에 등록하거나 설정 파일을 고치는 일은 확인받은 뒤에만 한다.
   - Claude 앱은 서버를 `ELECTRON_RUN_AS_NODE=1`로 켠다. 이 값을 넘긴 채 앱을 켜면 창 없이 Node로 켜지므로 뺀다. 시험에서는 가짜 electron.exe로 시험용 환경이 넘어가는지 먼저 확인한 뒤에만 앱을 켠다(아니면 사용자의 실제 라이브러리로 켜질 수 있다).
 - 다른 프로그램이 라이브러리 파일을 읽는 동안에는 Windows가 저장(바꿔치기)을 막는다(EPERM). `Db`가 3초쯤 다시 해 보고, 그래도 안 되면 5초 뒤 다시 저장한다. 바로 파일에 있어야 하면 `db.flush()`를 기다린다.
+- 논문 요약·내 연구 메모: main `modules/summary.ts`(표 `paper_summaries`), 화면 `modules/paper-summary.ts`(서지 창 오른쪽). 재료는 문서 MD, 없으면 화면이 `openPdfCopy`로 읽은 글.
+  - 저절로 만드는 것은 처음 열어 서지 창이 저절로 뜰 때뿐이다(설정 `autoSummary`). 이미 있는 논문을 한꺼번에 만들지 않는다.
+  - 요약 칸·메모(`sum…`)는 쓰는 즉시 저장하고 `touched`로 치지 않는다([적용]과 무관). 고친 칸은 `edited`에 적고 다시 만들 때 덮어쓰지 않는다. 결과를 저장하기 직전에 지금 값을 다시 읽는다(기다리는 동안 고친 것을 지키려고). 메모와 AI 제안은 따로 두고, [메모에 넣기]를 눌러야 메모 끝에 붙는다. 연결 제안은 설정 `myResearch`가 있을 때만.
+  - 키워드는 `summary-text.ts`로 나눈다(괄호 안 쉼표는 나누지 않음).
+- 서지 창 옮기기: `ui.ts`의 `makeMovable`(`showSheet` 뒤에 돌려받은 함수를 부른다). 창 전체가 프로그램 창 안에 있어야 하고, 사용자가 정한 자리·크기만 기억한다(프로그램 창 때문에 줄인 값은 기억하지 않음). 서지 창은 처음 켠 크기(1400×900)에서 글자 크기를 '크게'로 해도 스크롤이 없어야 한다: 칸을 더하면 `summary-test.js`로 잰다.
+  - dialog 안의 `vh`·`vw`도 글자 크기 설정(`zoom`)만큼 커진다. 창 크기를 화면에 맞출 때는 `--ui-zoom`으로 나눈다.
+  - 시험에서 밝기·글자 크기를 바꿀 때 `api.setPreference`만 부르면 화면에 적용되지 않는다(`app:settings-changed`가 있어야 함). 적용됐는지(`currentCSSZoom`) 먼저 확인한다.
+- 하루 한 번 중복 점검: main·화면 `modules/collection-check.ts`. 켠 뒤와 1시간마다 묻고, 하루가 지났는지는 main이 정한다(`collCheckAt`). Claude를 부르지 않고, 저절로 합치거나 지우지 않는다. 컬렉션 이름은 `normName`으로 비교한다(논문 제목용 `normTitle`은 기호를 빼서 C++와 C#이 같아짐). 폴더 컬렉션과 같은 논문은 합치지 않는다. 시험에서는 `PAPER_READER_COLL_CHECK=1`일 때만 저절로 점검한다.
 
 ## 로드맵
 1. (완료 v0.1.0) 리더, 하이라이트·메모, 모아보기

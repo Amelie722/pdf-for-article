@@ -2,10 +2,11 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { extractAbstract, formatAuthor, normalizePdfName, parseAuthor, shortAuthors, suggestFileName } from '../../shared/paper';
 import { INDEX_LABELS, type Author, type Collection, type CollectionSuggestion, type DocumentRecord, type IndexLabel, type PaperMeta, type PromptState } from '../../shared/types';
-import { appAlert, appChoose, escapeHtml, showSheet, toast } from '../ui';
+import { appAlert, appChoose, escapeHtml, makeMovable, showSheet, toast } from '../ui';
 import { FOLDER_ADD_BLOCKED, FOLDER_REMOVE_BLOCKED, isInFolder } from '../../shared/folders';
 import { probe } from '../paper-probe';
 import { rangeText } from '../pdftext';
+import { setupSummaryPane } from './paper-summary';
 import type { RendererContext, RendererModule } from './types';
 
 const dirOf = (p: string) => p.replace(/[\\/][^\\/]*$/, '');
@@ -31,6 +32,8 @@ export const paperModule: RendererModule = {
     let shown = false;
     /** 창에서 고친 것이 있는지 */
     let touched = false;
+    const summary = setupSummaryPane(ctx, dlg, () => dlgDoc);
+    const restorePlace = makeMovable(dlg, dlg.querySelector<HTMLElement>('.pd-head')!, 'paperDialogPlace');
     const isCurrent = (docId: string) => ctx.currentDoc()?.id === docId;
 
     const showChip = () => {
@@ -308,9 +311,10 @@ export const paperModule: RendererModule = {
     /** 창을 채우는 동안 다른 문서로 바꿨으면 그만둔다 */
     const fillDialog = async (doc: DocumentRecord, auto: boolean) => {
       const cur = paper?.docId === doc.id ? paper : await api.getPaper(doc.id);
-      const [settings, lib, colls, lists] = await Promise.all([api.getSettings(), api.listLibrary(), api.listCollections(), api.listJournalLists()]);
+      const [settings, lib, colls, lists, sum] = await Promise.all([api.getSettings(), api.listLibrary(), api.listCollections(), api.listJournalLists(), api.getSummary(doc.id)]);
       const dups = cur?.isPaper ? await api.findDuplicates(doc.id).catch(() => []) : [];
       if (dlgDoc?.id !== doc.id) return;
+      summary.fill(doc, sum, settings.myResearch);
       fillIndex(cur, lists.length);
       collList = colls;
       memberOf = new Set(lib.find((i) => i.doc.id === doc.id)?.collectionIds ?? []);
@@ -364,11 +368,15 @@ export const paperModule: RendererModule = {
           : '처음 한 번은 논문을 모아 둘 폴더를 고르는 창이 뜹니다.';
       shown = true;
       showSheet(dlg);
+      restorePlace();
+      // 요약은 처음 열어 저절로 뜬 창에서만 저절로 만든다 (이미 있는 논문을 한꺼번에 만들지 않는다)
+      if (auto && cur?.isPaper && settings.autoSummary && sum.status === 'none') void summary.generate(doc);
     };
 
     form.addEventListener('input', (e) => {
       const name = (e.target as HTMLInputElement).name;
-      if (name !== 'newColl') touched = true; // 컬렉션은 고르는 즉시 저장된다
+      // 컬렉션은 고르는 즉시, 요약·메모(sum…)는 쓰는 즉시 저장된다
+      if (name !== 'newColl' && !name.startsWith('sum')) touched = true;
       // 일반 문서면 서지·파일 정리 칸을 접는다 (논문 전용 동작을 강요하지 않음). 컬렉션은 그대로 쓸 수 있다
       if (name === 'isPaper') form.classList.toggle('not-paper', !f('isPaper').checked);
       if (name === 'fileName') nameEdited = true;
