@@ -38,7 +38,7 @@
 - 여러 논문 질문(논문별 답 표, Elicit 방식): main `modules/compare.ts`(칸 = 논문 × 질문마다 따로 호출, 재료는 문서 MD에서 참고문헌 뺀 것, JSON {found, answer, pages, quote}), 화면 `modules/compare.ts`(라이브러리 `#lib-compare`·우클릭 → `compare:open`). 표는 `compare_*` 테이블에 저장. 시험은 가짜 Claude(`<question>`이 든 프롬프트에 가짜 답).
 - 이동 기록(뒤로·앞으로): `modules/history.ts`. "뛰어서 이동"하는 코드는 이동 직전에 bus `nav:record`를 보낸다(일반 스크롤은 기록 안 함). 패널(질문 표·메모 모음)에서 문서로 갈 때는 문서를 연 뒤에 패널을 닫는다 (열기가 남기는 기록과 같은 자리로 묶이게).
 - 본문에서 찾기(Ctrl+F): 계산은 `renderer/textfind.ts`(화면과 무관, 조각 목록 → 찾은 범위), 막대·표시·이동은 `modules/find.ts`. 정확한 위치는 `PageView.textDivs`(getTextContent의 items와 같은 순서)로 구한다. 번역본에 덮인 원문 판단은 `isCovered` 하나만 쓴다.
-- 사용자가 앱을 켜 둔 동안에는 `dist`를 다시 만들지 않는다: `PAPER_READER_DIST=<임시>/dist`로 빌드하고 `<임시>`에 package.json을 복사한 뒤 `PAPER_READER_APP_DIR=<임시>`로 시험한다 (지금은 find·print·translation-tag·doc-switch·tr-run·close·table·folder·markdown·compare·delete·lock·nav·ux·highlight-ko·zoom-undo·fit·select·collection-menu·translate-queue·hidden-analysis·summary·collection-check·duplicate·mcp 시험만 지원).
+- 사용자가 앱을 켜 둔 동안에는 `dist`를 다시 만들지 않는다: `PAPER_READER_DIST=<임시>/dist`로 빌드하고 `<임시>`에 package.json을 복사한 뒤 `PAPER_READER_APP_DIR=<임시>`로 시험한다 (지금은 find·print·translation-tag·doc-switch·tr-run·close·table·folder·markdown·compare·delete·lock·nav·ux·highlight-ko·zoom-undo·fit·select·collection-menu·translate-queue·hidden-analysis·summary·collection-check·duplicate·mcp·drag-translate 시험만 지원).
 - 인쇄(Ctrl+P): 화면 `modules/print.ts`가 PDF 원본을 쪽마다 인쇄 해상도로 새로 그려(`intent: 'print'`, 캔버스에 `alpha: false` 금지) main `modules/print.ts`에 넘기고, 숨은 창에서 `webContents.print`로 Windows 인쇄 창을 연다. 시험에서는 절대 실제 인쇄를 하지 않는다: 시험용 데이터 폴더면 코드가 막고, `PAPER_READER_FAKE_PRINT=<폴더>`면 같은 배치를 PDF로 뽑는다.
 - 번역 여부 표시: 언어는 `shared/language.ts`(문서 MD 전체의 한글 비율, `documents.lang`에 한 번 저장), 번역의 실제 상태는 `main/translation-state.ts`의 `listTranslations`(쪽 수·번역본 파일까지 확인) 하나만 쓴다. 켤 때 `resetInterrupted`가 중간에 끊긴 번역을 '멈춤'으로 바로잡는다.
 - 문서를 바꿔도 섞이지 않게: `showSheet` 창은 떠 있는 채로 다른 문서를 열 수 있고, 기다린 결과는 늦게 온다. 그래서
@@ -55,6 +55,7 @@
   - 출처 순서: 전체 번역의 문장(위치로 찾고, 고른 부분을 모두 덮을 때만) → `snippet_translations`(글·분야·용어가 같을 때) → Claude Haiku(규칙은 `TRANSLATE_SYSTEM`을 함께 씀, 앞뒤 글은 문맥). 앞의 둘은 Claude를 부르지 않는다. 하고 있는 같은 요청은 함께 기다린다.
   - 결과는 문서·ID·글이 그대로인 하이라이트에만 붙인다. 번역은 만든 뒤에 붙으므로 실행 취소는 지우기 직전의 `ko`를 적어 둔다.
   - 가짜 Claude는 보낸 글을 `globalThis.testPrompts`에 남긴다. 가짜 번역문은 서로 같으므로 시험에서는 글만 비교하지 말고 ID·연결도 확인한다.
+  - 고르기만 했을 때(칠하기 전)의 번역: 같은 모듈이 선택 메뉴(`#selection-toolbar`)의 자리·숨김을 지켜보고 바로 아래 `.sel-ko`에 보인다(설정 `dragTranslate`, 사용량 종류 `drag`). 사용량을 아끼는 규칙: 저장된 번역 먼저, `DRAG_TRANSLATE_MAX`(1000자)가 넘으면 눌러야, 고른 뒤 `SETTLE_MS` 그대로일 때만, Claude는 한 번에 하나(기다리는 사이 다시 고르면 마지막 것만). 고른 글은 `selection-read.ts`로 읽는다: annotations의 `readSelection`과 같은 글이어야 칠할 때 저장된 번역을 다시 쓴다(`drag-translate-test.js`가 잰다). annotations.ts의 출처 미확인 수정이 정리되면 annotations도 이 파일을 쓰게 바꾼다.
 - 두 보기(`#viewer`, `#viewer-ko`)의 `.page`는 pdf.js 기본 테두리(투명 9px)를 없앤다. 남아 있으면 글자 위치가 어긋나 번역본과 원문이 이어지지 않는다.
 - 우클릭 메뉴와 하위 메뉴는 `library.ts`의 `placeMenu`로 실제 크기를 재서 창 안에 놓는다(CSS의 `60vh` 같은 고정 비율만으로는 창 밖으로 잘리고 스크롤도 생기지 않는다). 글자 크기 설정(`zoom`)도 함께 계산한다. 새 컬렉션은 목록 맨 끝에 놓이므로 만든 뒤 보이게 스크롤한다. 시험은 목록에 있는지가 아니라 `elementFromPoint`로 정말 보이고 누를 수 있는지 확인한다.
 - 번역 줄: main `translation-queue.ts`가 맡긴 번역(`translation_jobs`)을 한 번에 한 편씩 분석 → 용어집 → 쪽 번역 → 번역본까지 잇는다(`modules/translate.ts`의 `runJob`). 화면은 `queueTranslation`으로 맡기고 상태를 보여 주기만 한다. 작업 목록은 화면 `modules/translate-jobs.ts`(`#btn-jobs`).

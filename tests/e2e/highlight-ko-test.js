@@ -118,6 +118,9 @@ async function makePdf(name, pages, lines, text, gap = 40) {
       for (const t of ['mousedown', 'mouseup', 'click']) page.dispatchEvent(new MouseEvent(t, { bubbles: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
     }, id);
 
+  // 이 시험은 칠할 때의 번역만 잰다: 고르기만 했을 때의 번역(drag-translate-test.js)은 끈다
+  await win.evaluate(() => window.api.setPreference('dragTranslate', '0').then((s) => window.dispatchEvent(new CustomEvent('app:settings-changed', { detail: s }))));
+
   // ---- 1. 하이라이트 → 번역 ----
   await go('en');
   check('영어 논문에서는 선택 메뉴에 [번역]이 있음', (await ready()) && (await select(4), await win.isVisible('#selection-toolbar .ko-btn')));

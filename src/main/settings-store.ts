@@ -29,6 +29,7 @@ export function readSettings(db: Db): AppSettings {
     cliPath: findClaudeCli(),
     myField: getSetting(db, 'myField'),
     highlightTranslate: getSetting(db, 'highlightTranslate') !== '0',
+    dragTranslate: getSetting(db, 'dragTranslate') !== '0',
     // 자동 시험(임시 데이터 폴더)에서는 실제 다운로드 폴더를 지켜보지 않는다
     watchEnabled: (getSetting(db, 'watchEnabled') || (process.env.PAPER_READER_DATA_DIR ? '0' : '1')) === '1',
     watchFolder: getSetting(db, 'watchFolder') || app.getPath('downloads'),

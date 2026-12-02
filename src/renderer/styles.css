@@ -1018,3 +1018,12 @@ html[data-theme="dark"] .pd-ai-item { background: #1c2333; border-color: #33415e
 html[data-theme="dark"] :is(.pd-suggest-status.err, .pd-sum-status.err) { color: #f0a8a0; }
 html[data-theme="dark"] .sug-chip { border-color: #33415e; }
 html[data-theme="dark"] .rec-tag { background: #3a2f12; color: #f2c768; }
+
+/* 고르기만 했을 때의 번역: 선택 메뉴 바로 아래에 붙는 칸 (highlight-ko.ts) */
+.sel-ko { position: fixed; z-index: 49; box-sizing: border-box; min-width: 280px; padding: 8px 12px; border-radius: 10px; background: #1f2328; color: #f0f3f6; box-shadow: var(--shadow-pop); font-size: 13.5px; line-height: 1.6; overflow: auto; }
+.sel-ko[hidden] { display: none; }
+.sel-ko p { margin: 0 0 4px; }
+.sel-ko p:last-of-type { margin-bottom: 0; }
+.sel-ko .hl-ko-wait { color: rgba(255,255,255,.6); }
+.sel-ko .hl-ko-err { color: #ff8a80; }
+.sel-ko button.primary { margin-top: 6px; font-size: 12px; padding: 3px 10px; }
