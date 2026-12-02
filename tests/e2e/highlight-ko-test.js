@@ -77,7 +77,8 @@ async function makePdf(name, pages, lines, text, gap = 40) {
     await win.waitForTimeout(400);
   };
   const anns = (n) => win.evaluate((id) => window.api.listAnnotations(id), ids[n]);
-  const ready = () => until(() => document.body.dataset.canTranslate === '1');
+  // 번역할지는 문서가 아니라 고른 글로 정하므로 문서를 열고 기다릴 것이 없다
+  const ready = async () => true;
   /** from~to번째 줄을 고른다 (chars를 주면 첫 줄의 앞 몇 글자만) */
   const select = async (from, to = from, { viewer = 'viewer', chars = 0 } = {}) => {
     // 화면 밖의 글은 드래그할 수 없고 메뉴도 뜨지 않으므로, 보이는 곳으로 먼저 옮긴다
@@ -264,7 +265,7 @@ async function makePdf(name, pages, lines, text, gap = 40) {
   await paint();
   await until(async (id) => (await window.api.listAnnotations(id)).length === 1, ids.kor);
   await win.waitForTimeout(1500);
-  check('한글 논문에서는 [번역]이 없고 하이라이트해도 번역하지 않음', !koBtn && (await calls()) === n && !(await bubble()));
+  check('한글 논문의 한글 글에서는 [번역]이 없고 하이라이트해도 번역하지 않음', !koBtn && (await calls()) === n && !(await bubble()));
 
   // ---- 8. 전체 번역이 있는 논문 ----
   await go('full');

@@ -905,7 +905,7 @@ html[data-theme="dark"] .lib-folder.warn { background: #2e281c; }
 html[data-theme="dark"] .lib-folder.warn .lf-state { color: #f0c674; }
 
 /* 하이라이트 번역 */
-body:not([data-can-translate]) .selection-toolbar .ko-btn, .selection-toolbar[data-side="ko"] .ko-btn { display: none; }
+.selection-toolbar:not([data-foreign]) .ko-btn, .selection-toolbar[data-side="ko"] .ko-btn { display: none; }
 .hl-ko-pop { position: absolute; z-index: 9; width: min(440px, 52%); padding: 8px 12px 10px; border: 1px solid #c5d6f7; border-radius: 10px; background: #fff; box-shadow: 0 8px 24px rgba(0,0,0,.18); font-size: 13.5px; line-height: 1.6; color: #1f2328; pointer-events: auto; user-select: text; }
 .hl-ko-head { display: flex; align-items: center; font-size: 11px; font-weight: 700; color: var(--accent-strong); }
 .hl-ko-x { margin-left: auto; border: none; background: transparent; font-size: 16px; line-height: 1; padding: 2px 4px; color: var(--muted); }

@@ -1,10 +1,11 @@
 // 고르기만 했을 때의 번역: 선택 메뉴 바로 아래에 번역이 보이는지, 사용량을 아끼는 규칙(저장된 번역 먼저·한 문단까지만 자동·
 // 고른 범위를 고치는 동안은 부르지 않음·한 번에 하나·마지막 것만), 고른 뒤 칠해도 다시 부르지 않음(고른 글과 칠한 글이 같음),
-// 짧은 글·긴 글·한글 문서·설정 끄기·닫기·사용량 표시.
+// 짧은 글·긴 글·한글 문서·한글 논문 안의 영어 초록(문서가 아니라 고른 글로 정함)·설정 끄기·닫기·사용량 표시.
 // Claude는 가짜이고, 보낸 글과 횟수를 globalThis.testPrompts로 확인한다. 창은 화면 밖·투명·포커스 없음(먼저 확인).
 // 실행: node tests/e2e/drag-translate-test.js <프로젝트> <작업 폴더> <시험용 PDF 폴더>   (PAPER_READER_APP_DIR: 다른 곳에 빌드한 앱 폴더)
 const { _electron: electron } = require('playwright-core');
 const { PDFDocument, StandardFonts } = require('pdf-lib');
+const fontkit = require('@pdf-lib/fontkit');
 const fs = require('fs');
 const path = require('path');
 const [project, work, fixtures] = process.argv.slice(2);
@@ -27,6 +28,22 @@ async function makePdf(name, lines, text, gap = 40) {
   await makePdf('fail', 6, (k) => `FAKEPAGEFAIL line ${k} describes the limits of this classroom study.`);
   await makePdf('long', 58, (k) => `Long line ${k} gives a detailed account of methods, participants, measures and procedures.`, 13);
   fs.copyFileSync(path.join(fixtures, '다운로드_123.pdf'), file('kor'));
+  // 한글 논문 + 영어 초록 (문서 언어는 한국어로 판별된다)
+  {
+    const d = await PDFDocument.create();
+    d.registerFontkit(fontkit);
+    const font = await d.embedFont(fs.readFileSync('C:/Windows/Fonts/malgun.ttf'), { subset: true });
+    const p = d.addPage([595, 842]);
+    const lines = [
+      ...Array.from({ length: 6 }, (_, k) => `생성형 인공지능을 활용한 수업에서 학습자의 자기조절 능력 변화를 살펴본 연구 ${k + 1}입니다.`),
+      'Abstract',
+      'This study examines how generative AI changes self-regulated learning in classrooms.',
+      'Participants were thirty undergraduate students in a teacher education program.',
+      ...Array.from({ length: 12 }, (_, k) => `본문 ${k + 1}: 연구 결과 학습자는 계획 세우기와 점검 단계에서 뚜렷한 차이를 보였습니다.`),
+    ];
+    lines.forEach((t, i) => p.drawText(t, { x: 50, y: 800 - (i + 1) * 34, size: 11, font }));
+    fs.writeFileSync(file('mixed'), await d.save());
+  }
 
   const app = await electron.launch({
     executablePath: path.join(project, 'node_modules/electron/dist/electron.exe'),
@@ -65,7 +82,7 @@ async function makePdf(name, lines, text, gap = 40) {
       out[k] = doc.id;
     }
     return out;
-  }, ['en', 'fail', 'long', 'kor'].map((n) => [n, file(n)]));
+  }, ['en', 'fail', 'long', 'kor', 'mixed'].map((n) => [n, file(n)]));
   const go = async (n) => {
     await send('documents:open-path-event', file(n));
     if (!(await until((x) => document.getElementById('doc-title').textContent === x, `${n}.pdf`))) throw new Error(`열리지 않음: ${n}`);
@@ -73,7 +90,10 @@ async function makePdf(name, lines, text, gap = 40) {
     await win.waitForTimeout(400);
   };
   const anns = (n) => win.evaluate((id) => window.api.listAnnotations(id), ids[n]);
-  const ready = () => until(() => document.body.dataset.canTranslate === '1');
+  // 번역할지는 문서가 아니라 고른 글로 정하므로 문서를 열고 기다릴 것이 없다
+  const ready = async () => true;
+  /** 그 글이 든 줄의 차례 (select에 넘김) */
+  const lineOf = (re) => win.evaluate((r) => [...document.querySelectorAll('#viewer .page[data-page="1"] .textLayer span')].filter((s) => s.textContent.trim().length > 3 && s.firstChild?.nodeType === 3).findIndex((s) => new RegExp(r).test(s.textContent)), re.source);
   /** from~to번째 줄을 고르고 마우스를 뗀 것처럼 알린다. scroll: 먼저 보이게 옮김 (빠르게 다시 고르는 시험에서는 끈다) */
   const select = async (from, to = from, { chars = 0, scroll = true } = {}) => {
     if (scroll) {
@@ -197,7 +217,29 @@ async function makePdf(name, lines, text, gap = 40) {
   n = await calls();
   await select(6);
   await win.waitForTimeout(1200);
-  check('한글 논문에서는 번역 칸이 없고 부르지 않음', !(await box()) && (await calls()) === n);
+  check('한글 논문의 한글 글은 번역 칸이 없고 부르지 않음 ([번역]도 없음)', !(await box()) && (await calls()) === n && !(await win.isVisible('#selection-toolbar .ko-btn')));
+  await win.keyboard.press('Escape');
+
+  // ---- 9-1. 한글 논문 안의 영어 초록 ----
+  await go('mixed');
+  const lang = await win.evaluate((id) => window.api.documentLanguage(id), ids.mixed);
+  n = await calls();
+  const ab = await lineOf(/^This study examines/);
+  await select(ab, ab + 1);
+  const shownKo = await boxIs(/\[번역\]/);
+  const abSent = (await sentTexts()).slice(n);
+  check('한글 논문(언어: 한국어)이라도 영어 초록을 고르면 번역이 보이고, 영어만 보냄',
+    lang === 'ko' && shownKo && abSent.length === 1 && abSent[0].includes('This study examines') && abSent[0].includes('Participants were') && !/[가-힣]/.test(abSent[0]), `${lang} / ${JSON.stringify(abSent)}`);
+  check('그 영어 초록에서는 선택 메뉴에 [번역]이 보임', await win.isVisible('#selection-toolbar .ko-btn'));
+  await paint();
+  await until(async (id) => (await window.api.listAnnotations(id)).some((a) => a.ko), ids.mixed, 3000);
+  const mixedHl = (await anns('mixed')).find((a) => a.side !== 'ko');
+  check('칠하면 같은 번역이 하이라이트에 붙음 (다시 부르지 않음)', !!mixedHl?.ko.startsWith('[번역]') && (await calls()) === n + 1, `${mixedHl?.ko.slice(0, 20)} / ${(await calls()) - n}`);
+  await win.keyboard.press('Escape');
+  const koLine = await lineOf(/^본문 3:/);
+  await select(koLine);
+  await win.waitForTimeout(1200);
+  check('같은 논문의 한글 본문은 번역 칸이 없고 부르지 않음', !(await box()) && (await calls()) === n + 1 && !(await win.isVisible('#selection-toolbar .ko-btn')));
   await win.keyboard.press('Escape');
 
   // ---- 10. 사용량·설정 끄기 ----

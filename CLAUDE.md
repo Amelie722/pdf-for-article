@@ -52,6 +52,7 @@
   - 폴더 컬렉션에는 손으로 넣을 수 없고(`addToCollection`이 오류), 폴더에 파일이 있는 문서는 뺄 수 없다(`removeFromCollection`의 `kept`).
 - 라이브러리에서 고를 때 나타나는 버튼이 목록을 밀지 않게 한다(`.lib-bar-row.main`은 한 줄 고정). 밀리면 더블클릭의 두 번째 클릭이 빗나가 논문이 안 열린다.
 - 하이라이트 번역: main `modules/highlight-translate.ts`, 화면 `modules/highlight-ko.ts`(annotations와는 bus `highlight:*`·`selection:translate`로 연결). 드래그가 아니라 색을 골라 칠할 때 번역한다(설정 `highlightTranslate`). `annotations.ko`는 사용자가 쓴 메모와 다른 칸이다.
+  - 번역할지는 문서 언어가 아니라 고른 글로 정한다(`isForeignText`: 글자 3개 이상, 한글 30% 미만). 한국어 논문 안의 영어 초록도 번역한다. 선택 메뉴의 [번역]도 고른 글로 보이고 숨긴다(`toolbar.dataset.foreign`).
   - 출처 순서: 전체 번역의 문장(위치로 찾고, 고른 부분을 모두 덮을 때만) → `snippet_translations`(글·분야·용어가 같을 때) → Claude Haiku(규칙은 `TRANSLATE_SYSTEM`을 함께 씀, 앞뒤 글은 문맥). 앞의 둘은 Claude를 부르지 않는다. 하고 있는 같은 요청은 함께 기다린다.
   - 결과는 문서·ID·글이 그대로인 하이라이트에만 붙인다. 번역은 만든 뒤에 붙으므로 실행 취소는 지우기 직전의 `ko`를 적어 둔다.
   - 가짜 Claude는 보낸 글을 `globalThis.testPrompts`에 남긴다. 가짜 번역문은 서로 같으므로 시험에서는 글만 비교하지 말고 ID·연결도 확인한다.

@@ -1,14 +1,13 @@
 // 하이라이트 번역 (화면): 하이라이트하면 옆에 번역 말풍선을 띄운다. 칠하기는 번역을 기다리지 않는다.
 // - annotations 모듈이 만든 하이라이트·누른 하이라이트·[번역] 버튼을 bus로 받는다.
 // - 결과는 main이 그 하이라이트에 붙인다. 여기서는 요청한 문서를 지금 보고 있을 때만 말풍선을 고친다.
-// - 한국어 문서에서는 하지 않는다 (문서 언어는 저장된 것을 쓰고, 아직 모르면 여기서 판별해 저장한다).
+// - 번역할지는 문서가 아니라 고른 글로 정한다(`isForeignText`). 한국어 논문 안의 영어 초록·인용도 번역하고, 영어 논문 안의 한글은 하지 않는다.
 // - 글을 고르기만 해도(칠하기 전) 선택 메뉴 바로 아래에 번역을 보여 준다 (설정 `dragTranslate`). 사용량을 아끼려고
 //   저장된 번역부터 찾고, 한 문단(DRAG_TRANSLATE_MAX)이 넘으면 눌러야 번역하고, 고른 뒤 잠깐(SETTLE_MS) 그대로일 때만 Claude를 부르며,
 //   Claude는 한 번에 하나만 기다린다(그사이 여러 번 다시 고르면 마지막 것만 이어서). 받은 번역은 저장되어, 그 글을 칠하면 다시 부르지 않는다.
 import { AUTO_TRANSLATE_MAX, DRAG_TRANSLATE_MAX, type Annotation, type SnippetPart } from '../../shared/types';
-import { detectLanguage } from '../../shared/language';
-import { openPdfCopy, reasonOf } from '../pdf-copy';
-import { fullText, pageText } from '../pdftext';
+import { reasonOf } from '../pdf-copy';
+import { pageText } from '../pdftext';
 import { readSelectionParts } from '../selection-read';
 import { el } from '../ui';
 import { isPin, NO_FILL } from './annotations';
@@ -67,34 +66,6 @@ export const highlightKoModule: RendererModule = {
       dragAuto = s.dragTranslate;
       if (!dragAuto) hideSel();
     });
-
-    // ---- 문서 언어 ----
-    const languages = new Map<string, Promise<boolean>>();
-    const canTranslate = (docId: string): Promise<boolean> => {
-      let p = languages.get(docId);
-      if (!p) {
-        p = (async () => {
-          let lang = await api.documentLanguage(docId);
-          if (!lang) {
-            const pdf = await openPdfCopy(api, docId);
-            try {
-              lang = detectLanguage((await fullText(pdf)).text);
-            } finally {
-              void pdf.destroy();
-            }
-            await api.saveLanguage(docId, lang);
-          }
-          return lang !== 'ko';
-        })();
-        languages.set(docId, p);
-        // 판별하지 못했으면 다음에 다시 해 본다
-        p.catch((err) => {
-          console.warn('[highlight-ko] 언어를 알 수 없음', docId, err);
-          languages.delete(docId);
-        });
-      }
-      return p.catch(() => false);
-    };
 
     // ---- 번역 ----
     const states = new Map<string, State>();
@@ -220,7 +191,6 @@ export const highlightKoModule: RendererModule = {
       waiting: boolean;
     }
     let sel: Sel | null = null;
-    let selSeq = 0;
     const hideSel = () => {
       sel = null;
       selBox.hidden = true;
@@ -278,9 +248,8 @@ export const highlightKoModule: RendererModule = {
     };
     const startSel = async (docId: string, key: string, list: SnippetPart[]) => {
       hideSel();
-      const seq = ++selSeq;
       const parts: Part[] = list.filter((p) => isForeignText(p.text)).map((p) => ({ ...p, id: crypto.randomUUID(), docId, saved: false, ko: '' }));
-      if (!parts.length || !(await canTranslate(docId)) || seq !== selSeq || toolbar.hidden || !isCurrent(docId)) return;
+      if (!parts.length) return;
       const s: Sel = { docId, key, parts, waiting: true };
       sel = s;
       renderSel();
@@ -303,12 +272,14 @@ export const highlightKoModule: RendererModule = {
     };
     const onToolbar = () => {
       const doc = ctx.currentDoc();
-      if (toolbar.hidden || toolbar.dataset.side !== 'orig' || !dragAuto || !doc) {
+      const parts = !toolbar.hidden && toolbar.dataset.side === 'orig' && doc ? readSelectionParts(viewer.pages) : [];
+      // 선택 메뉴의 [번역]은 고른 글에 번역할 만한 글이 있을 때만 보인다 (모양은 styles.css)
+      if (parts.some((p) => isForeignText(p.text))) toolbar.dataset.foreign = '1';
+      else delete toolbar.dataset.foreign;
+      if (!dragAuto || !doc || !parts.length) {
         if (sel) hideSel();
         return;
       }
-      const parts = readSelectionParts(viewer.pages);
-      if (!parts.length) return hideSel();
       const key = `${doc.id}|${JSON.stringify(parts.map((p) => [p.page, p.text]))}`;
       if (sel?.key === key) return placeSel();
       void startSel(doc.id, key, parts);
@@ -329,7 +300,6 @@ export const highlightKoModule: RendererModule = {
     viewer.container.addEventListener('mousedown', () => {
       close();
       // 새로 고르기 시작함: 지난 번역 칸은 바로 치운다 (다 고르면 메뉴와 함께 다시 뜬다)
-      ++selSeq;
       hideSel();
     });
     document.addEventListener('keydown', (e) => {
@@ -342,7 +312,7 @@ export const highlightKoModule: RendererModule = {
     // 하이라이트를 만들었을 때
     bus.on('highlight:made', async ({ docId, annotations }) => {
       const parts = annotations.filter((a) => isHighlight(a) && isForeignText(a.text)).map(toPart);
-      if (!auto || !parts.length || !(await canTranslate(docId))) return;
+      if (!auto || !parts.length) return;
       const length = parts.reduce((n, p) => n + p.text.length, 0);
       const long = length > AUTO_TRANSLATE_MAX;
       // 그사이 다른 문서를 열었으면 말풍선은 띄우지 않고 번역만 한다 (그 하이라이트에 붙는다)
@@ -354,8 +324,8 @@ export const highlightKoModule: RendererModule = {
       for (const p of annotations.filter(isHighlight).map(toPart)) if (!p.ko && wanted.has(textKey(p))) void translate(p, false);
     });
     // 하이라이트를 눌렀을 때
-    bus.on('highlight:clicked', async ({ annotation: a }) => {
-      if (a.side === 'ko' || isPin(a) || (!a.ko && (!isHighlight(a) || !isForeignText(a.text) || !(await canTranslate(a.docId))))) return;
+    bus.on('highlight:clicked', ({ annotation: a }) => {
+      if (a.side === 'ko' || isPin(a) || (!a.ko && (!isHighlight(a) || !isForeignText(a.text)))) return;
       show(a.docId, [toPart(a)]);
     });
     // 선택 메뉴의 [번역]
@@ -374,17 +344,13 @@ export const highlightKoModule: RendererModule = {
       const ids = new Set((await api.listAnnotations(docId)).map((a) => a.id));
       if (pop === shown && !shown.parts.some((p) => ids.has(p.id))) close();
     });
-    // 선택 메뉴의 [번역]은 번역할 수 있는 문서에서만 보인다 (모양은 styles.css)
-    bus.on('document:opened', async ({ doc }) => {
+    bus.on('document:opened', () => {
       close();
       hideSel();
-      delete document.body.dataset.canTranslate;
-      if ((await canTranslate(doc.id)) && isCurrent(doc.id)) document.body.dataset.canTranslate = '1';
     });
     bus.on('document:closed', () => {
       close();
       hideSel();
-      delete document.body.dataset.canTranslate;
     });
   },
 };
