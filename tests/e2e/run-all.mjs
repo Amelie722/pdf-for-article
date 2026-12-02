@@ -132,6 +132,10 @@ results.push(run('폴더 컬렉션', 'folder-test.js', [project, join(work, 'fol
 mkdirSync(join(work, 'hlko'), { recursive: true });
 results.push(run('하이라이트 번역', 'highlight-ko-test.js', [project, join(work, 'hlko'), fixtures]));
 
+// 21-1) 고르기만 했을 때의 번역 (선택 메뉴 아래)
+mkdirSync(join(work, 'dragko'), { recursive: true });
+results.push(run('고른 글 번역', 'drag-translate-test.js', [project, join(work, 'dragko'), fixtures]));
+
 // 22) 방금 만든 컬렉션을 어디서나 바로 고르기
 mkdirSync(join(work, 'collmenu'), { recursive: true });
 results.push(run('새 컬렉션이 보이는지', 'collection-menu-test.js', [project, join(work, 'collmenu')]));

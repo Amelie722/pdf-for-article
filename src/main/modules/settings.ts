@@ -68,7 +68,7 @@ export const settingsModule: MainModule = {
       if (!r.canceled && r.filePaths[0]) setSetting(db, 'watchFolder', r.filePaths[0]);
       return readSettings(db);
     });
-    const PREF_KEYS = new Set(['highlightTranslate', 'watchEnabled', 'theme', 'textSize', 'colorLabels', 'onboardingDone', 'claudeLink', 'myResearch', 'autoSummary', 'collectionCheck']);
+    const PREF_KEYS = new Set(['highlightTranslate', 'dragTranslate', 'watchEnabled', 'theme', 'textSize', 'colorLabels', 'onboardingDone', 'claudeLink', 'myResearch', 'autoSummary', 'collectionCheck']);
     handle(Channels.setPreference, (_e, key: string, value: string) => {
       if (!PREF_KEYS.has(key)) throw new Error('알 수 없는 설정');
       setSetting(db, key, String(value).slice(0, 4000));

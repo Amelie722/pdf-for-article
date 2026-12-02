@@ -73,7 +73,7 @@ export const settingsModule: RendererModule = {
     });
 
     const usageBox = dlg.querySelector<HTMLElement>('.usage-box')!;
-    const KIND = { ask: '질문', glossary: '용어집', translate: '번역', suggest: '컬렉션 추천', compare: '여러 논문 질문', highlight: '하이라이트 번역', summary: '논문 요약' } as const;
+    const KIND = { ask: '질문', glossary: '용어집', translate: '번역', suggest: '컬렉션 추천', compare: '여러 논문 질문', highlight: '하이라이트 번역', drag: '고른 글 번역', summary: '논문 요약' } as const;
     const renderUsage = async (s: AppSettings) => {
       const u = await api.usageSummary();
       const tok = (t: UsageTotal) => fmtTokens(t.input + t.output + t.cacheRead + t.cacheWrite);
@@ -94,6 +94,8 @@ export const settingsModule: RendererModule = {
     wheelBox.addEventListener('change', () => localStorage.setItem('reader.wheelZoom', wheelBox.checked ? '1' : '0'));
     const hlBox = dlg.querySelector<HTMLInputElement>('[name=highlightTranslate]')!;
     hlBox.addEventListener('change', () => run(() => api.setPreference('highlightTranslate', hlBox.checked ? '1' : '0')));
+    const dragBox = dlg.querySelector<HTMLInputElement>('[name=dragTranslate]')!;
+    dragBox.addEventListener('change', () => run(() => api.setPreference('dragTranslate', dragBox.checked ? '1' : '0')));
     const linkBox = dlg.querySelector<HTMLInputElement>('[name=claudeLink]')!;
     linkBox.addEventListener('change', () => run(() => api.setPreference('claudeLink', linkBox.checked ? '1' : '0')));
     dlg.querySelector('[data-act=claude-changes]')!.addEventListener('click', () => window.dispatchEvent(new CustomEvent('app:command', { detail: 'claude-changes' })));
@@ -164,6 +166,7 @@ export const settingsModule: RendererModule = {
       showSummary(s);
       watchBox.checked = s.watchEnabled;
       hlBox.checked = s.highlightTranslate;
+      dragBox.checked = s.dragTranslate;
       linkBox.checked = s.claudeLink;
       watchPathEl.textContent = s.watchFolder;
       dlg.querySelectorAll<HTMLElement>('.seg').forEach((seg) => {

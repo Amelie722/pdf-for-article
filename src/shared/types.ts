@@ -61,6 +61,8 @@ export interface Annotation {
 
 /** 이보다 긴 글은 저장된 번역이 없으면 자동으로 번역하지 않고, 눌러야 번역한다 (한 쪽쯤) */
 export const AUTO_TRANSLATE_MAX = 3000;
+/** 글을 고르기만 했을 때(칠하기 전) 저절로 번역하는 최대 길이 (한 문단쯤). 넘으면 눌러야 번역한다 */
+export const DRAG_TRANSLATE_MAX = 1000;
 
 /** 번역할 글과 그 위치 */
 export interface SnippetPart {
@@ -77,6 +79,8 @@ export interface SnippetRequest extends SnippetPart {
   annotationId?: string;
   /** false면 저장된 번역과 이미 하고 있는 번역만 쓴다 (없으면 null) */
   allowClaude: boolean;
+  /** 'drag': 글을 고르기만 했을 때의 번역 (사용량을 따로 센다) */
+  purpose?: 'drag';
 }
 /** 본문 분석을 맡김 (main → 화면) */
 export interface AnalyzeRequest {
@@ -310,6 +314,8 @@ export interface AppSettings {
   /** 다운로드 폴더를 지켜보다가 새 PDF를 라이브러리에 넣는다 */
   /** 하이라이트할 때 자동으로 번역 */
   highlightTranslate: boolean;
+  /** 글을 고르면 선택 메뉴 아래에 번역을 바로 보여 줌 */
+  dragTranslate: boolean;
   watchEnabled: boolean;
   watchFolder: string;
   /** 화면 모양 */
@@ -333,7 +339,7 @@ export type ThemePref = 'system' | 'light' | 'dark';
 export type TextSizePref = 'small' | 'normal' | 'large';
 
 /** 바꿀 수 있는 화면·편의 설정 (값은 문자열로 저장) */
-export type PrefKey = 'highlightTranslate' | 'watchEnabled' | 'theme' | 'textSize' | 'colorLabels' | 'onboardingDone' | 'claudeLink' | 'myResearch' | 'autoSummary' | 'collectionCheck';
+export type PrefKey = 'highlightTranslate' | 'dragTranslate' | 'watchEnabled' | 'theme' | 'textSize' | 'colorLabels' | 'onboardingDone' | 'claudeLink' | 'myResearch' | 'autoSummary' | 'collectionCheck';
 
 /** 하이라이트 색과 기본 뜻 */
 export const HIGHLIGHT_COLORS: Array<{ color: string; label: string }> = [
@@ -409,7 +415,7 @@ export interface TokenUsage {
   costUsd: number;
 }
 
-export type UsageKind = 'ask' | 'glossary' | 'translate' | 'suggest' | 'compare' | 'highlight' | 'summary';
+export type UsageKind = 'ask' | 'glossary' | 'translate' | 'suggest' | 'compare' | 'highlight' | 'drag' | 'summary';
 
 /** 초록으로 고른 컬렉션 추천 */
 export interface CollectionSuggestion {

@@ -95,7 +95,7 @@ export const highlightTranslateModule: MainModule = {
       });
       try {
         const res = await Promise.race([c.run(SYSTEM, prompt), tooLong]);
-        if (res.usage) recordUsage(db, { docId: req.docId, kind: 'highlight', model: MODEL, provider: s.claudeProvider, usage: fromApiUsage(MODEL, res.usage) });
+        if (res.usage) recordUsage(db, { docId: req.docId, kind: req.purpose === 'drag' ? 'drag' : 'highlight', model: MODEL, provider: s.claudeProvider, usage: fromApiUsage(MODEL, res.usage) });
         let ko = '';
         try {
           ko = String(extractJson<Record<string, string>>(res.text).t1 ?? '').trim();
