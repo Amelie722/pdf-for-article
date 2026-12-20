@@ -1,15 +1,29 @@
 // 빌드 스크립트: main / preload / renderer를 각각 묶고, 정적 파일을 dist로 복사한다.
 import { build } from 'esbuild';
-import { cpSync, mkdirSync, rmSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { isAppRunning, isComplete, publish } from './publish.mjs';
 
 const require = createRequire(import.meta.url);
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-// 켜 둔 앱이 dist를 쓰고 있을 때, 시험용은 PAPER_READER_DIST로 다른 폴더에 만든다 (그 폴더는 비우고 새로 만든다)
-const dist = process.env.PAPER_READER_DIST || join(root, 'dist');
-rmSync(dist, { recursive: true, force: true });
+// 켜 둔 앱이 dist를 쓰고 있을 때, 시험용은 PAPER_READER_DIST로 다른 폴더에 만든다 (그 폴더에서 새 빌드에 없는 파일은 지운다)
+const target = process.env.PAPER_READER_DIST || join(root, 'dist');
+const running = !process.env.PAPER_READER_DIST && isAppRunning();
+if (running && isComplete(target)) {
+  // 앱 켜기(--start): 새로 만들지 않고, 이어서 켜는 앱이 이미 켜진 창을 앞으로 가져온다
+  if (process.argv.includes('--start')) {
+    console.log('앱이 이미 켜져 있어 빌드를 건너뜁니다. 새 코드는 앱을 껐다 켜면 들어갑니다.');
+    process.exit(0);
+  }
+  console.error('논문 리더 개발판이 켜져 있어 dist를 바꾸지 않았습니다. 앱을 끄거나, PAPER_READER_DIST로 다른 폴더에 빌드하세요.');
+  process.exit(1);
+}
+// 따로 만든 뒤 dist에 파일마다 바꿔 넣는다 (dist를 비우지 않는다. publish.mjs)
+const dist = mkdtempSync(join(tmpdir(), 'paper-reader-build-'));
+process.on('exit', () => rmSync(dist, { recursive: true, force: true }));
 mkdirSync(join(dist, 'main'), { recursive: true });
 mkdirSync(join(dist, 'renderer'), { recursive: true });
 
@@ -72,3 +86,5 @@ cpSync(join(pdfjsDir, 'standard_fonts'), join(dist, 'renderer/standard_fonts'), 
 const sqlDir = dirname(require.resolve('sql.js/package.json'));
 cpSync(join(sqlDir, 'dist/sql-wasm.wasm'), join(dist, 'main/sql-wasm.wasm'));
 cpSync(join(sqlDir, 'dist/sql-wasm.wasm'), join(dist, 'mcp/sql-wasm.wasm'));
+
+publish(dist, target, { removeOld: !running });
