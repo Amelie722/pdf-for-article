@@ -27,7 +27,7 @@ const run = (name, script, args, extraEnv = {}) => {
 };
 
 console.log('빌드…');
-execFileSync(process.execPath, [join(project, 'build/build.mjs')], { stdio: 'ignore' });
+execFileSync(process.execPath, [join(project, 'build/build.mjs')], { stdio: ['ignore', 'ignore', 'inherit'] });
 // 시험용 PDF는 따로 만들어 두고 각 시험이 사본을 쓴다 (1번 시험이 파일 이름을 바꾸고 옮기기 때문)
 const fixtures = join(work, 'fixtures');
 execFileSync(process.execPath, [join(here, 'make-pdfs.js'), fixtures], { stdio: 'inherit' });
@@ -158,6 +158,10 @@ results.push(run('논문 요약·서지 창', 'summary-test.js', [project, join(
 // 27) 하루 한 번 중복 점검
 mkdirSync(join(work, 'collcheck'), { recursive: true });
 results.push(run('하루 한 번 중복 점검', 'collection-check-test.js', [project, join(work, 'collcheck')]));
+
+// 29) 빌드가 겹쳐도 켜 둔 앱의 파일이 없어지지 않고, 논문을 못 열면 이유를 알림
+mkdirSync(join(work, 'openfail'), { recursive: true });
+results.push(run('빌드 중에도 열기·열기 실패 알림', 'open-failure-test.js', [project, join(work, 'openfail'), fixtures]));
 
 console.log('\n=== 요약 ===');
 for (const r of results) console.log(`${r.ok ? '통과' : '실패'}  ${r.name}`);

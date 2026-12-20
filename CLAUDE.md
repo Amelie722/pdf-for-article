@@ -39,6 +39,7 @@
 - 이동 기록(뒤로·앞으로): `modules/history.ts`. "뛰어서 이동"하는 코드는 이동 직전에 bus `nav:record`를 보낸다(일반 스크롤은 기록 안 함). 패널(질문 표·메모 모음)에서 문서로 갈 때는 문서를 연 뒤에 패널을 닫는다 (열기가 남기는 기록과 같은 자리로 묶이게).
 - 본문에서 찾기(Ctrl+F): 계산은 `renderer/textfind.ts`(화면과 무관, 조각 목록 → 찾은 범위), 막대·표시·이동은 `modules/find.ts`. 정확한 위치는 `PageView.textDivs`(getTextContent의 items와 같은 순서)로 구한다. 번역본에 덮인 원문 판단은 `isCovered` 하나만 쓴다.
 - 사용자가 앱을 켜 둔 동안에는 `dist`를 다시 만들지 않는다: `PAPER_READER_DIST=<임시>/dist`로 빌드하고 `<임시>`에 package.json을 복사한 뒤 `PAPER_READER_APP_DIR=<임시>`로 시험한다 (지금은 find·print·translation-tag·doc-switch·tr-run·close·table·folder·markdown·compare·delete·lock·nav·ux·highlight-ko·zoom-undo·fit·select·collection-menu·translate-queue·hidden-analysis·summary·collection-check·duplicate·mcp·drag-translate 시험만 지원).
+- 빌드는 `dist`를 비우지 않는다(`build/publish.mjs`): 임시 폴더에 만든 뒤 파일마다 바꿔 넣는다. 켜 둔 앱은 PDF를 열 때마다 `dist/renderer/pdf.worker.min.mjs`를 읽으므로, 비우면 논문이 안 열린다. 개발판이 켜져 있으면 `npm run build`는 멈추고, 앱 켜기(`--start`)는 빌드 없이 켜진 창을 앞으로 가져온다.
 - 인쇄(Ctrl+P): 화면 `modules/print.ts`가 PDF 원본을 쪽마다 인쇄 해상도로 새로 그려(`intent: 'print'`, 캔버스에 `alpha: false` 금지) main `modules/print.ts`에 넘기고, 숨은 창에서 `webContents.print`로 Windows 인쇄 창을 연다. 시험에서는 절대 실제 인쇄를 하지 않는다: 시험용 데이터 폴더면 코드가 막고, `PAPER_READER_FAKE_PRINT=<폴더>`면 같은 배치를 PDF로 뽑는다.
 - 번역 여부 표시: 언어는 `shared/language.ts`(문서 MD 전체의 한글 비율, `documents.lang`에 한 번 저장), 번역의 실제 상태는 `main/translation-state.ts`의 `listTranslations`(쪽 수·번역본 파일까지 확인) 하나만 쓴다. 켤 때 `resetInterrupted`가 중간에 끊긴 번역을 '멈춤'으로 바로잡는다.
 - 문서를 바꿔도 섞이지 않게: `showSheet` 창은 떠 있는 채로 다른 문서를 열 수 있고, 기다린 결과는 늦게 온다. 그래서

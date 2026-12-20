@@ -4,6 +4,7 @@ import { formatAuthor, shortAuthors } from '../../shared/paper';
 import { FOLDER_ADD_BLOCKED, FOLDER_REMOVE_BLOCKED, type CollectionFolder } from '../../shared/folders';
 import type { TranslationBrief } from '../../shared/translation';
 import type { Collection, LibraryItem, ReadStatus } from '../../shared/types';
+import { reasonOf } from '../pdf-copy';
 import { appAlert, appConfirm, appConfirmCheck, askText, escapeHtml, toast } from '../ui';
 import type { RendererContext, RendererModule } from './types';
 
@@ -507,15 +508,19 @@ export const libraryModule: RendererModule = {
       try {
         await ctx.openPath(item.doc.path);
         return true;
-      } catch {
+      } catch (err) {
+        // 파일은 있는데 열리지 않은 것이면 이유를 알린다 (아무 반응이 없으면 눌리지 않은 것처럼 보인다)
+        const failed = (e: unknown) => {
+          console.error('[library] 논문 열기 실패', e);
+          void appAlert(`${item.doc.path}\n\n이유: ${reasonOf(e)}\n\n파일은 그대로 있습니다. 앱을 껐다가 다시 켠 뒤 열어 보세요.`, 'PDF를 열 수 없습니다');
+          return false;
+        };
         // 기록된 위치에 없으면 같은 내용의 파일을 가까운 곳(번호 없는 이름·논문 폴더)에서 찾아 본다
         const moved = await api.relocateDocument(id).catch(() => null);
+        if (moved?.path === item.doc.path) return failed(err);
         if (moved) {
           await reload();
-          return ctx.openPath(moved.path).then(
-            () => true,
-            () => false,
-          );
+          return ctx.openPath(moved.path).then(() => true, failed);
         }
         void appAlert(`${item.doc.path}\n\n파일을 옮겼다면 새 위치에서 한 번 열어 주세요. 하이라이트·서지는 그대로 연결됩니다.`, '파일을 찾을 수 없습니다');
         return false;

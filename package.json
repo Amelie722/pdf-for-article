@@ -12,8 +12,8 @@
     "pack:mcp": "node build/pack-mcp.mjs",
     "typecheck": "tsc --noEmit",
     "test:e2e": "node tests/e2e/run-all.mjs",
-    "start": "npm run build && electron .",
-    "start:debug": "npm run build && electron . --remote-debugging-port=9333",
+    "start": "node build/build.mjs --start && electron .",
+    "start:debug": "node build/build.mjs --start && electron . --remote-debugging-port=9333",
     "dist:win": "npm run build && electron-builder --win nsis --x64 --publish never"
   },
   "dependencies": {
